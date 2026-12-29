@@ -18,6 +18,45 @@ public sealed class ConversionBatchProgressTests
     private BatchResult? Refresh() => _progress.Update(_queue.GetSnapshot());
 
     [Fact]
+    public void Queue_estimate_schedules_waiting_files_on_the_first_available_worker()
+    {
+        var a = Add();
+        var b = Add();
+        _queue.Start(a);
+        _queue.Start(b);
+        foreach (var seconds in new[] { 120, 30 })
+        {
+            var job = _queue.Add("pending.mp4", "out.mp4", ConversionParameterSnapshot.CreateDefault(), TimeSpan.FromSeconds(seconds));
+            _queue.Queue(job.Id);
+        }
+        Refresh();
+        Assert.Null(_progress.EstimateQueueRemaining(2));
+        _progress.Report(a, 50, 1, TimeSpan.FromSeconds(10));
+        _progress.Report(b, 25, 2, TimeSpan.FromSeconds(60));
+        // 10 + 120 / 1.5 = 90 seconds; 60 + 30 / 1.5 = 80 seconds.
+        Assert.Equal(TimeSpan.FromSeconds(90), _progress.EstimateQueueRemaining(2));
+        Assert.Contains("队列剩余约 01:30", _progress.FormatTooltip("MediaForge", "剩余约 ", "队列剩余约 ", 2));
+        var restored = new ConversionQueueService();
+        restored.Restore(_queue.CreateDocument());
+        Assert.Equal(TimeSpan.FromSeconds(30), restored.GetSnapshot().Jobs.Last().SourceDuration);
+    }
+
+    [Fact]
+    public void Serial_estimate_includes_pending_duration_and_handles_unknown_duration()
+    {
+        var first = Add();
+        _queue.Start(first);
+        var next = _queue.Add("pending.mp4", "out.mp4", ConversionParameterSnapshot.CreateDefault(), TimeSpan.FromMinutes(4));
+        _queue.Queue(next.Id);
+        Refresh();
+        _progress.Report(first, 25, 2, TimeSpan.FromMinutes(1));
+        Assert.Equal(TimeSpan.FromMinutes(3), _progress.EstimateQueueRemaining(1));
+        Add();
+        Refresh();
+        Assert.Null(_progress.EstimateQueueRemaining(1));
+    }
+
+    [Fact]
     public void Tooltip_refreshes_speed_and_eta_even_if_percentage_does_not_change()
     {
         var id = Add();
@@ -50,6 +89,7 @@ public sealed class ConversionBatchProgressTests
         }
         var tip = _progress.FormatTooltip("MediaForge · 100% overall · 0/4 finished", label);
         Assert.True(tip.Length <= 127);
+        Assert.Contains("Queue ETA 28:00:00", tip);
         for (int i = 0; i < 4; i++)
             Assert.Contains($"100% {12.35:F2}× {label}{25 + i}:00:00", tip);
     }

@@ -10,7 +10,7 @@ MediaForge 是使用 C#、WinUI 3 和 Windows App SDK 开发的 portable 本地�
 
 ## 托盘进度
 
-最小化或关闭窗口后，将鼠标悬停在托盘图标上，可查看本批总进度和各文件的转换进度、实时倍速及预计剩余时间。比如 `42% 1.25× 剩余约 01:35` 表示该文件已转换 42%，每秒处理约 1.25 秒视频，预计还需 1 分 35 秒。暂时无法估算时显示 `…`。所有任务结束后会收到汇总通知。
+最小化或关闭窗口后，将鼠标悬停在托盘图标上，可查看本批总进度、整个队列的预计剩余时间和各文件的转换进度、实时倍速及预计剩余时间。比如 `42% 1.25× 剩余约 01:35` 表示该文件已转换 42%，每秒处理约 1.25 秒视频，预计还需 1 分 35 秒。暂时无法估算时显示 `…`。队列估时按当前并发数、等待文件时长和运行中任务的平均倍速推算，会随实际转换速度变化。所有任务结束后会收到汇总通知。
 
 ## 命令行预设
 
@@ -98,4 +98,4 @@ dotnet test .\tests\MediaForge.IntegrationTests\MediaForge.IntegrationTests.cspr
 
 ## 许可证
 
-MediaForge 使用 [MIT License](LICENSE) 开源。FFmpeg 是独立软件并使用自己的许可证，详见[第三方软件说明](THIRD_PARTY_NOTICES.md)。
+MediaForge 由 ccimage 开发，[项目源码](https://github.com/AIDoit-2026/MediaForge) 按 [MIT + No Capture License（MITNC-1.1）](LICENSE) 提供。该协议属于源码可用许可，详见[协议原文](https://github.com/the-shop/mitnc/blob/v1.1/LICENSE)。FFmpeg 是独立软件并使用自己的许可证，详见[第三方软件说明](THIRD_PARTY_NOTICES.md)。

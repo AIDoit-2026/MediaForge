@@ -56,4 +56,13 @@
   <data name="Application.Tray.Results" xml:space="preserve"><value>Batch finished. Succeeded {0}, failed {1}, skipped {2}, interrupted {3}.</value></data>
   <data name="Application.Tray.Background" xml:space="preserve"><value>MediaForge is running in the background. Double-click the tray icon to reopen the window or right-click to exit.</value></data>
   <data name="Application.Tray.Exit" xml:space="preserve"><value>Exit application</value></data>
+  <data name="Application.Tray.QueueRemaining" xml:space="preserve"><value>Queue ETA </value></data>
+  <data name="Navigation.About" xml:space="preserve"><value>About</value></data>
+  <data name="About.Version" xml:space="preserve"><value>Version {0} · Windows x64</value></data>
+  <data name="About.Author" xml:space="preserve"><value>Author  ccimage</value></data>
+  <data name="About.Project" xml:space="preserve"><value>Project on GitHub</value></data>
+  <data name="About.License" xml:space="preserve"><value>License</value></data>
+  <data name="About.Tools" xml:space="preserve"><value>External tools</value></data>
+  <data name="About.ToolsDescription" xml:space="preserve"><value>MediaForge calls FFmpeg and FFprobe as external command-line tools. Neither is bundled. Set their directory in Settings or place them next to MediaForge.exe. FFmpeg has its own license.</value></data>
+  <data name="About.FFmpeg" xml:space="preserve"><value>FFmpeg website</value></data>
 </root>

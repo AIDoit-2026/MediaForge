@@ -1,6 +1,6 @@
 # Third-party software
 
-MediaForge is licensed under the MIT License.
+MediaForge is licensed under the [MIT + No Capture License (MITNC-1.1)](LICENSE).
 
 ## FFmpeg
 

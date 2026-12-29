@@ -5,4 +5,5 @@ public sealed record PersistedConversionJob(
     string InputPath,
     string OutputPath,
     PersistedJobStatus Status,
-    ConversionParameterSnapshot Parameters);
+    ConversionParameterSnapshot Parameters,
+    TimeSpan? SourceDuration = null);

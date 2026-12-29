@@ -26,6 +26,8 @@ public sealed class ConversionJob
     public ConversionJob(Guid id, string inputPath, string outputPath, ConversionJobStatus status)
         : this(id, inputPath, outputPath, status, ConversionParameterSnapshot.CreateDefault()) { }
 
+    public TimeSpan? SourceDuration { get; init; }
+
     public Guid Id { get; }
 
     public string InputPath { get; }

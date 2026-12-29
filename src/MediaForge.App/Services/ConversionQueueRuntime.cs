@@ -46,6 +46,8 @@ public sealed class ConversionQueueRuntime : IDisposable
         _scheduler = new ConversionQueueScheduler(Queue, ExecuteAsync);
     }
 
+    public int MaximumConcurrency => _scheduler.MaximumConcurrency;
+
     public ConversionQueueService Queue { get; }
 
     public event EventHandler<ConversionProgressChangedEventArgs>? ProgressChanged;
@@ -99,7 +101,7 @@ public sealed class ConversionQueueRuntime : IDisposable
                 settings,
                 CreateJobParameters().OutputContainer);
             Directory.CreateDirectory(Path.GetDirectoryName(outputPath)!);
-            var job = Queue.Add(source.Path, outputPath, CreateJobParameters());
+            var job = Queue.Add(source.Path, outputPath, CreateJobParameters(), source.Duration);
             Queue.Queue(job.Id);
             added.Add(job);
         }

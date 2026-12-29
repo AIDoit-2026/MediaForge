@@ -56,4 +56,13 @@
   <data name="Application.Tray.Results" xml:space="preserve"><value>本批任务已结束。成功 {0}，失败 {1}，跳过 {2}，中断 {3}。</value></data>
   <data name="Application.Tray.Background" xml:space="preserve"><value>已最小化到系统托盘，转换任务会继续运行。双击托盘图标可恢复窗口，右键可退出应用。</value></data>
   <data name="Application.Tray.Exit" xml:space="preserve"><value>退出应用</value></data>
+  <data name="Application.Tray.QueueRemaining" xml:space="preserve"><value>队列剩余约 </value></data>
+  <data name="Navigation.About" xml:space="preserve"><value>关于</value></data>
+  <data name="About.Version" xml:space="preserve"><value>版本 {0} · Windows x64</value></data>
+  <data name="About.Author" xml:space="preserve"><value>作者  ccimage</value></data>
+  <data name="About.Project" xml:space="preserve"><value>项目主页</value></data>
+  <data name="About.License" xml:space="preserve"><value>许可协议</value></data>
+  <data name="About.Tools" xml:space="preserve"><value>外部工具</value></data>
+  <data name="About.ToolsDescription" xml:space="preserve"><value>MediaForge 通过命令行调用外置的 FFmpeg 和 FFprobe。本程序不包含这两个工具。请在设置中指定工具目录，或将它们放在程序旁边。FFmpeg 适用其自身的许可协议。</value></data>
+  <data name="About.FFmpeg" xml:space="preserve"><value>FFmpeg 官网</value></data>
 </root>

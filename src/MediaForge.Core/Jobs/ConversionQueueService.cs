@@ -20,7 +20,7 @@ public sealed class ConversionQueueService
         }
     }
 
-    public ConversionJobSnapshot Add(string inputPath, string outputPath, ConversionParameterSnapshot parameters)
+    public ConversionJobSnapshot Add(string inputPath, string outputPath, ConversionParameterSnapshot parameters, TimeSpan? sourceDuration = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(inputPath);
         ArgumentException.ThrowIfNullOrWhiteSpace(outputPath);
@@ -30,7 +30,7 @@ public sealed class ConversionQueueService
         ConversionQueueSnapshot snapshot;
         lock (_gate)
         {
-            var job = new ConversionJob(Guid.NewGuid(), inputPath, outputPath, ConversionJobStatus.Ready, parameters);
+            var job = new ConversionJob(Guid.NewGuid(), inputPath, outputPath, ConversionJobStatus.Ready, parameters) { SourceDuration = sourceDuration };
             _jobs.Add(job);
             added = ConversionJobSnapshot.From(job);
             snapshot = CreateSnapshot();
@@ -124,7 +124,7 @@ public sealed class ConversionQueueService
                     persisted.InputPath,
                     persisted.OutputPath,
                     ToRuntimeStatus(persisted.Status),
-                    persisted.Parameters));
+                    persisted.Parameters) { SourceDuration = persisted.SourceDuration });
             }
             snapshot = CreateSnapshot();
         }
@@ -142,7 +142,8 @@ public sealed class ConversionQueueService
                     job.InputPath,
                     job.OutputPath,
                     ToPersistedStatus(job.Status),
-                    job.Parameters)).ToArray());
+                    job.Parameters,
+                    job.SourceDuration)).ToArray());
         }
     }
 

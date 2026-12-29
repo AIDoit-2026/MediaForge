@@ -247,7 +247,8 @@ public sealed partial class MainWindow : Window
 
         var heading = title + " · " + string.Format(strings.GetString("Application.Tray.Progress"),
             Math.Floor(_batch.Overall), _batch.Finished, _batch.Total);
-        _trayIcon.UpdateTooltip(_batch.FormatTooltip(heading, strings.GetString("Application.Tray.Remaining")));
+        _trayIcon.UpdateTooltip(_batch.FormatTooltip(heading, strings.GetString("Application.Tray.Remaining"),
+            strings.GetString("Application.Tray.QueueRemaining"), App.Services.ConversionQueueRuntime.MaximumConcurrency));
     }
 
     internal void ShowFromTray()

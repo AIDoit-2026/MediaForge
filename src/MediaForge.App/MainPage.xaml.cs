@@ -19,7 +19,9 @@ public sealed partial class MainPage : Page
         Loaded += OnLoaded;
         var page = initialPage ?? typeof(ConversionPage);
         ContentFrame.Navigate(page);
-        RootNavigation.SelectedItem = page == typeof(PresetsPage) ? PresetsNavigationItem : ConversionNavigationItem;
+        RootNavigation.SelectedItem = page == typeof(AboutPage) ? AboutNavigationItem :
+            page == typeof(PresetsPage) ? PresetsNavigationItem :
+            page == typeof(SettingsPage) ? RootNavigation.SettingsItem : ConversionNavigationItem;
     }
 
     private void OnLoaded(object sender, Microsoft.UI.Xaml.RoutedEventArgs args)
@@ -37,6 +39,7 @@ public sealed partial class MainPage : Page
         TemporarySessionInfoBar.Title = strings.GetString("TemporarySession.Title");
         TemporarySessionInfoBar.Message = strings.GetString("TemporarySession.Message");
         ConversionNavigationItem.Content = strings.GetString("Navigation.Conversion");
+        AboutNavigationItem.Content = strings.GetString("Navigation.About");
         PresetsNavigationItem.Content = strings.GetString("Navigation.Presets");
         if (RootNavigation.SettingsItem is NavigationViewItem settingsItem)
         {
@@ -57,6 +60,7 @@ public sealed partial class MainPage : Page
             ? typeof(SettingsPage)
             : (args.SelectedItemContainer?.Tag as string) switch
             {
+                "about" => typeof(AboutPage),
                 "presets" => typeof(PresetsPage),
                 _ => typeof(ConversionPage)
             };
