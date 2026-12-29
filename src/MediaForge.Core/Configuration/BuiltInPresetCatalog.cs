@@ -46,7 +46,12 @@ public static class BuiltInPresetCatalog
                 ["videoMode"] = "none",
                 ["audioEncoder"] = "libmp3lame",
                 ["audioBitrateKbps"] = "192"
-            }))
+            })),
+        new PresetDocument(
+            PresetDocument.CurrentSchemaVersion,
+            Guid.Parse("ea80f4a8-fb35-488c-883b-bd670ab48927"),
+            "H.265 压缩（原分辨率、无音轨）",
+            Conversion.PresetCommand.Create("mp4", Conversion.PresetCommand.SilentHevc))
     ];
 
     public static PresetDocument? Find(Guid id) => All.FirstOrDefault(preset => preset.Id == id);

@@ -1,5 +1,4 @@
-using System.Text.Json;
-using System.Text.Json.Serialization;
+using MediaForge.Core.Conversion;
 using MediaForge.Core.Configuration;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -8,12 +7,6 @@ namespace MediaForge.App.Pages;
 
 public sealed partial class PresetsPage : Page
 {
-    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
-    {
-        WriteIndented = true,
-        Converters = { new JsonStringEnumConverter() }
-    };
-
     public PresetsPage()
     {
         InitializeComponent();
@@ -30,7 +23,7 @@ public sealed partial class PresetsPage : Page
 
     private async void OnAddClick(object sender, RoutedEventArgs args)
     {
-        var preset = new PresetDocument(PresetDocument.CurrentSchemaVersion, Guid.NewGuid(), "New preset", ConversionParameterSnapshot.CreateDefault());
+        var preset = new PresetDocument(PresetDocument.CurrentSchemaVersion, Guid.NewGuid(), "新预设", PresetCommand.Create("mp4", "ffmpeg -i {input} -c:v libx264 -crf 23 -c:a aac {output}"));
         if (await EditPresetAsync(preset) is { } saved) { await App.Services.UserPresetStore.SaveAsync(saved); await RefreshItemsAsync(); }
     }
 
@@ -38,6 +31,8 @@ public sealed partial class PresetsPage : Page
     {
         var selected = App.Services.ConversionQueueRuntime.SelectedPreset?.Id;
         var presets = await App.Services.UserPresetStore.LoadAsync();
+        if (selected.HasValue)
+            App.Services.ConversionQueueRuntime.SetSelectedPreset(presets.FirstOrDefault(p => p.Id == selected));
         PresetListView.ItemsSource = presets.Select(p => new PresetItem(p.Id, p.Name, Describe(p.Parameters), p, p.Id == selected)).ToArray();
     }
 
@@ -72,117 +67,140 @@ public sealed partial class PresetsPage : Page
 
     private async Task<PresetDocument?> EditPresetAsync(PresetDocument preset)
     {
-        var name = new TextBox { Header = "Name", Text = preset.Name };
-        var container = new TextBox { Header = "Output container", Text = preset.Parameters.OutputContainer };
-        var fields = new Dictionary<string, TextBox>(StringComparer.OrdinalIgnoreCase);
-        var parameterKeys = new[] { "videoMode", "videoEncoder", "audioEncoder", "resolution", "qualityMode", "crf", "audioBitrateKbps" }
-            .Concat(preset.Parameters.Values.Keys)
-            .Distinct(StringComparer.OrdinalIgnoreCase);
-        foreach (var key in parameterKeys)
-        {
-            fields[key] = new TextBox { Header = key, Text = preset.Parameters.Values.TryGetValue(key, out var value) ? value : string.Empty };
-        }
-        var form = new StackPanel { Spacing = 8, Children = { name, container } };
-        foreach (var field in fields.Values) form.Children.Add(field);
-        var formScroller = new ScrollViewer
-        {
-            Content = form,
-            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled
-        };
+        var name = new TextBox { Header = "预设名称 *", Text = preset.Name };
+        var format = ConversionOptionCatalog.FindFormat(PresetCommand.Formats.Contains(preset.Parameters.OutputContainer) ? preset.Parameters.OutputContainer : "mp4");
+        var groups = new StackPanel { Spacing = 12 };
         var editor = new TextBox
         {
-            Text = JsonSerializer.Serialize(preset, JsonOptions), AcceptsReturn = true, TextWrapping = TextWrapping.NoWrap,
-            FontFamily = new Microsoft.UI.Xaml.Media.FontFamily("Consolas"),
-            Visibility = Visibility.Collapsed
+            Header = "FFmpeg 命令", Text = PresetCommand.Format(preset.Parameters),
+            AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MinHeight = 88,
+            FontFamily = new Microsoft.UI.Xaml.Media.FontFamily("Consolas")
         };
-        editor.SetValue(ScrollViewer.VerticalScrollBarVisibilityProperty, ScrollBarVisibility.Auto);
-        editor.SetValue(ScrollViewer.HorizontalScrollBarVisibilityProperty, ScrollBarVisibility.Auto);
-        var modeButton = new Button { Content = "Edit JSON" };
-        modeButton.Click += (_, _) =>
+        var summary = new TextBlock { TextWrapping = TextWrapping.Wrap };
+        var error = new TextBlock { TextWrapping = TextWrapping.Wrap };
+        var hint = new TextBlock { Text = "* 为必选项，每组单选。视频和音频至少保留一项。", TextWrapping = TextWrapping.Wrap };
+        var form = new StackPanel { Spacing = 12, MinWidth = 400, Children =
         {
-            var jsonMode = editor.Visibility == Visibility.Visible;
-            if (!jsonMode)
+            hint, name, groups, summary, editor,
+            new TextBlock { Text = "{input} 代表源文件，{output} 代表输出文件。路径由任务自动填入。", TextWrapping = TextWrapping.Wrap }
+        } };
+        var scroll = new ScrollViewer { Content = form, MaxHeight = 510, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
+        var content = new Grid { RowSpacing = 4 };
+        content.RowDefinitions.Add(new RowDefinition());
+        content.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        Grid.SetRow(error, 1);
+        content.Children.Add(scroll);
+        content.Children.Add(error);
+
+        void Group(string title, string selected, (string Key, string Label)[] items,
+            Action<string> select, bool enabled = true)
+        {
+            var panel = new StackPanel { Spacing = 3 };
+            panel.Children.Add(new TextBlock { Text = title, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold });
+            var grid = new Grid { ColumnSpacing = 6 };
+            var columns = items.Length == 4 ? 2 : 3;
+            for (int i = 0; i < columns; i++) grid.ColumnDefinitions.Add(new ColumnDefinition());
+            var groupName = Guid.NewGuid().ToString();
+            if (!items.Any(item => item.Key == selected)) items = [.. items, (selected, "自定义 " + selected)];
+            for (int i = 0; i < items.Length; i++)
             {
-                editor.Text = JsonSerializer.Serialize(CreatePresetFromFields(), JsonOptions);
+                var item = items[i];
+                if (i % columns == 0) grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+                var radio = new RadioButton
+                {
+                    GroupName = groupName, Content = item.Label, IsChecked = selected == item.Key,
+                    IsEnabled = enabled, MinWidth = 0, FontSize = 13, HorizontalAlignment = HorizontalAlignment.Stretch
+                };
+                Grid.SetRow(radio, i / columns);
+                Grid.SetColumn(radio, i % columns);
+                radio.Click += (_, _) => { if (item.Key != selected) select(item.Key); };
+                grid.Children.Add(radio);
             }
-            else if (!TryApplyJsonToFields())
-            {
-                UsePresetConfirmationTeachingTip.Content = App.Services.Localization.GetString("Presets.InvalidJson");
-                UsePresetConfirmationTeachingTip.IsOpen = true;
-                return;
-            }
-            editor.Visibility = jsonMode ? Visibility.Collapsed : Visibility.Visible;
-            formScroller.Visibility = jsonMode ? Visibility.Visible : Visibility.Collapsed;
-            modeButton.Content = jsonMode ? "Edit JSON" : "Edit fields";
+            panel.Children.Add(grid);
+            groups.Children.Add(panel);
+        }
+
+        static string Label(string codec) => codec switch
+        {
+            "libx264" => "H.264 压缩", "libx265" => "H.265 压缩", "libmp3lame" => "MP3",
+            "flac" => "FLAC 无损", "alac" => "ALAC 无损", "libopus" => "Opus",
+            "pcm_s16le" => "PCM 无损", "libvpx-vp9" => "VP9", "libsvtav1" => "AV1 (SVT)",
+            "libaom-av1" => "AV1 (AOM)", _ => codec.ToUpperInvariant()
         };
-        var editSurface = new Grid { Width = 680, Height = 420 };
-        editSurface.Children.Add(formScroller);
-        editSurface.Children.Add(editor);
-        var content = new StackPanel { Spacing = 8, Children = { modeButton, editSurface } };
+
+        void Preview()
+        {
+            error.Text = summary.Text = "";
+            try
+            {
+                var state = new PresetSelections(editor.Text);
+                groups.IsHitTestVisible = true;
+                groups.Children.Clear();
+                void Update()
+                {
+                    if (editor.Text == state.Command) Preview();
+                    else editor.Text = state.Command;
+                }
+                Group("输出格式 *", format.Id, PresetCommand.Formats.Select(id => (id, id.ToUpperInvariant())).ToArray(),
+                    id => { format = ConversionOptionCatalog.FindFormat(id); state.SelectFormat(format); Update(); });
+
+                var videos = format.VideoEncoders.Where(v => v.StartsWith("lib", StringComparison.Ordinal))
+                    .Select(v => (v, Label(v))).ToList();
+                if (videos.Count > 0) videos.Add(("copy", "直接复制"));
+                videos.Add(("none", "去除视频"));
+                Group("视频 *", state.Video, videos.ToArray(), v => { state.SelectVideo(v); Update(); });
+
+                var audios = format.AudioEncoders.Select(a => (a, Label(a))).ToList();
+                audios.Add(("copy", "直接复制"));
+                if (state.Video != "none") audios.Add(("none", "去除音轨"));
+                Group("音频 *", state.Audio, audios.ToArray(), a => { state.SelectAudio(a); Update(); });
+
+                void Options(string title, string key, (string, string)[] items, bool enabled = true) =>
+                    Group(title, state.Value(key), items, value => { state.Set(key, value); Update(); }, enabled);
+                if (state.Video != "none")
+                    Options(state.Video == "copy" ? "分辨率 · 直接复制时保留原尺寸" : "分辨率 *", "-vf",
+                        [("", "保留原尺寸"), ("scale=1920:1080", "1920 × 1080"), ("scale=1280:720", "1280 × 720")], state.Video != "copy");
+                if (state.Video is not ("none" or "copy"))
+                {
+                    Options("画质 · 可选", "-crf", [("", state.Value("-b:v") == "" ? "默认" : "指定码率"), ("18", "高质量 18"), ("23", "均衡 23"), ("26", "小体积 26")]);
+                    if (state.Video is "libx264" or "libx265")
+                        Options("编码速度 · 可选", "-preset", [("", "默认"), ("fast", "快速"), ("medium", "中等"), ("slow", "慢速")]);
+                }
+                if (state.Audio is "aac" or "libmp3lame" or "libopus")
+                    Options("音频码率 · 可选", "-b:a", [("", "默认"), ("128k", "128 kbps"), ("192k", "192 kbps"), ("256k", "256 kbps")]);
+                summary.Text = PresetCommand.Describe(editor.Text);
+            }
+            catch (FormatException ex) { groups.IsHitTestVisible = false; error.Text = ex.Message; }
+        }
+        editor.TextChanged += (_, _) => Preview();
+        Preview();
         var dialog = new ContentDialog
         {
-            Title = App.Services.Localization.GetString("Presets.EditTitle"), Content = content,
+            Title = App.Services.Localization.GetString("Presets.EditTitle"),
+            Content = content,
             PrimaryButtonText = App.Services.Localization.GetString("Presets.Save"),
             CloseButtonText = App.Services.Localization.GetString("FolderImport.Cancel"), XamlRoot = XamlRoot
         };
-        if (await dialog.ShowAsync() != ContentDialogResult.Primary) return null;
-        try
-        {
-            PresetDocument? result;
-            if (editor.Visibility == Visibility.Visible)
-            {
-                result = JsonSerializer.Deserialize<PresetDocument>(editor.Text, JsonOptions);
-            }
-            else
-            {
-                result = CreatePresetFromFields();
-            }
-            if (result is null || result.Id == Guid.Empty || string.IsNullOrWhiteSpace(result.Name)) throw new JsonException();
-            return PresetDocumentMigration.MigrateToCurrent(result) with { Id = preset.Id };
-        }
-        catch (Exception error) when (error is JsonException or NotSupportedException)
-        {
-            UsePresetConfirmationTeachingTip.Content = App.Services.Localization.GetString("Presets.InvalidJson");
-            UsePresetConfirmationTeachingTip.IsOpen = true;
-            return null;
-        }
-
-        PresetDocument CreatePresetFromFields()
-        {
-            var values = fields.Where(pair => !string.IsNullOrWhiteSpace(pair.Value.Text))
-                .ToDictionary(pair => pair.Key, pair => pair.Value.Text.Trim(), StringComparer.OrdinalIgnoreCase);
-            return preset with
-            {
-                Name = name.Text.Trim(),
-                Parameters = new ConversionParameterSnapshot(container.Text.Trim(), values)
-            };
-        }
-
-        bool TryApplyJsonToFields()
+        PresetDocument? result = null;
+        dialog.PrimaryButtonClick += (_, e) =>
         {
             try
             {
-                var document = JsonSerializer.Deserialize<PresetDocument>(editor.Text, JsonOptions);
-                if (document is null || document.Parameters is null || string.IsNullOrWhiteSpace(document.Name)) return false;
-                name.Text = document.Name;
-                container.Text = document.Parameters.OutputContainer;
-                foreach (var pair in fields)
-                {
-                    pair.Value.Text = document.Parameters.Values.TryGetValue(pair.Key, out var value) ? value : string.Empty;
-                }
-                return true;
+                if (string.IsNullOrWhiteSpace(name.Text))
+                    throw new FormatException("请填写名称并选择输出格式");
+                var parameters = PresetCommand.Create(format.Id, editor.Text);
+                result = preset with { Name = name.Text.Trim(), Parameters = parameters };
             }
-            catch (Exception error) when (error is JsonException or NotSupportedException)
-            {
-                return false;
-            }
-        }
+            catch (FormatException ex) { e.Cancel = true; error.Text = ex.Message; }
+        };
+        return await dialog.ShowAsync() == ContentDialogResult.Primary ? result : null;
     }
 
-    private static string Describe(ConversionParameterSnapshot p) => string.Join(" / ", p.OutputContainer.ToUpperInvariant(),
-        p.Values.TryGetValue("videoEncoder", out var video) ? video : App.Services.Localization.GetString("Preset.NoVideo"),
-        p.Values.TryGetValue("audioEncoder", out var audio) ? audio : App.Services.Localization.GetString("Preset.NoAudio"));
+    private static string Describe(ConversionParameterSnapshot p)
+    {
+        try { return p.OutputContainer.ToUpperInvariant() + " · " + PresetCommand.Describe(PresetCommand.Format(p)); }
+        catch (FormatException ex) { return ex.Message; }
+    }
 }
 
 public sealed record PresetItem(Guid Id, string Name, string Description, PresetDocument Preset, bool IsSelected)

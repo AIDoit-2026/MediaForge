@@ -11,6 +11,8 @@ public sealed record ConversionProfile(
     TimeRange? TimeRange,
     string? ExternalSrtPath)
 {
+    public IReadOnlyList<string>? CommandOptions { get; init; }
+
     public static ConversionProfile CreateDefault() => new(
         OutputContainer: "mp4",
         Video: VideoEncodingSettings.EncodeWith("libx264"),

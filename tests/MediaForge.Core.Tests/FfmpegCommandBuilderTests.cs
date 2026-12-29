@@ -6,6 +6,29 @@ namespace MediaForge.Core.Tests;
 public sealed class FfmpegCommandBuilderTests
 {
     [Fact]
+    public void Command_preset_substitutes_paths_as_individual_arguments()
+    {
+        var snapshot = PresetCommand.Create("mp4", PresetCommand.SilentHevc);
+        var profile = ConversionProfileFactory.Create(snapshot);
+        Assert.Equal(StreamProcessingMode.Exclude, profile.Audio.Mode);
+        Assert.Equal("medium", profile.Video.Preset);
+        Assert.Null(profile.Filters.Scale);
+        Assert.Contains("去除音轨", PresetCommand.Describe(PresetCommand.Format(snapshot)));
+        Assert.Equal(["-hide_banner", "-nostdin", "-y", "-i", "input path.mp4", "-c:v", "libx265",
+            "-crf", "26", "-preset", "medium", "-an", "temporary output.mp4"],
+            new FfmpegCommandBuilder().Build(Job(profile)).FinalInvocation.Arguments);
+    }
+
+    [Theory]
+    [InlineData("-i source.mp4 -an {output}")]
+    [InlineData("-i {input} -an extra.mp4 {output}")]
+    [InlineData("-i {input} -an -c:a aac {output}")]
+    [InlineData("-i {input} -an -vn {output}")]
+    [InlineData("-i {input} -i {input} {output}")]
+    public void Invalid_commands_are_rejected(string command) =>
+        Assert.Throws<FormatException>(() => PresetCommand.Create("mp4", command));
+
+    [Fact]
     public void Video_command_uses_argument_list_and_builds_filters_in_documented_order()
     {
         var profile = ConversionProfile.CreateDefault() with

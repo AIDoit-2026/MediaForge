@@ -14,6 +14,10 @@ public sealed class TrayIconService : IDisposable
     private const uint NifMessage = 0x00000001;
     private const uint NifIcon = 0x00000002;
     private const uint NifTip = 0x00000004;
+    // NOTIFYICON_VERSION_4 hides the standard tooltip unless NIF_SHOWTIP is set.
+    private const uint NifShowTip = 0x80;
+    private const uint NifInfo = 0x10;
+    private const uint NinBalloonUserClick = 0x405;
     private const uint WmLButtonDblClk = 0x0203;
     private const uint WmRButtonUp = 0x0205;
     private const uint WmContextMenu = 0x007B;
@@ -31,6 +35,7 @@ public sealed class TrayIconService : IDisposable
     private readonly bool _ownsIcon;
     private string _openLabel = "Open window";
     private string _exitLabel = "Exit application";
+    private string _title = "MediaForge";
     private string _tooltip = "MediaForge";
     private bool _disposed;
     private bool _registered;
@@ -85,11 +90,44 @@ public sealed class TrayIconService : IDisposable
 
         _openLabel = openLabel;
         _exitLabel = exitLabel;
-        _tooltip = tooltip;
+        _title = _tooltip = tooltip;
         if (_registered)
         {
             AddOrUpdate(NimModify);
         }
+    }
+
+    public void UpdateTooltip(string text)
+    {
+        if (_disposed || !_registered) return;
+        if (text.Length > 127) text = text[..(char.IsHighSurrogate(text[125]) ? 125 : 126)] + "…";
+        if (text == _tooltip) return;
+        _tooltip = text;
+        var data = new NotifyIconData
+        {
+            Size = (uint)Marshal.SizeOf<NotifyIconData>(),
+            WindowHandle = _windowHandle,
+            Id = 1,
+            Flags = NifTip | NifShowTip,
+            Tip = text
+        };
+        Shell_NotifyIcon(NimModify, ref data);
+    }
+
+    public bool ShowNotice(string message, bool warning = false)
+    {
+        if (_disposed || !_registered) return false;
+        var data = new NotifyIconData
+        {
+            Size = (uint)Marshal.SizeOf<NotifyIconData>(),
+            WindowHandle = _windowHandle,
+            Id = 1,
+            Flags = NifInfo,
+            InfoTitle = _title,
+            Info = message,
+            InfoFlags = warning ? 2u : 1u // NIIF_WARNING / NIIF_INFO
+        };
+        return Shell_NotifyIcon(NimModify, ref data);
     }
 
     public bool TryHandleMessage(uint message, nint lParam)
@@ -102,7 +140,7 @@ public sealed class TrayIconService : IDisposable
         // NOTIFYICON_VERSION_4 packs the mouse message into LOWORD(lParam)
         // and the icon identifier into HIWORD(lParam).
         var mouseMessage = unchecked((uint)lParam.ToInt64()) & 0xFFFF;
-        if (mouseMessage == WmLButtonDblClk)
+        if (mouseMessage is WmLButtonDblClk or NinBalloonUserClick)
         {
             _showWindow();
         }
@@ -121,7 +159,7 @@ public sealed class TrayIconService : IDisposable
             Size = (uint)Marshal.SizeOf<NotifyIconData>(),
             WindowHandle = _windowHandle,
             Id = 1,
-            Flags = NifMessage | NifIcon | NifTip,
+            Flags = NifMessage | NifIcon | NifTip | NifShowTip,
             CallbackMessage = CallbackMessage,
             IconHandle = _iconHandle,
             Tip = _tooltip.Length > 127 ? _tooltip[..127] : _tooltip,

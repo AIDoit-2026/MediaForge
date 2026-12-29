@@ -1,6 +1,7 @@
 using System.Runtime.InteropServices;
 using MediaForge.App.Services;
 using MediaForge.Core.Configuration;
+using MediaForge.Core.Jobs;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Media.Animation;
 using Windows.Graphics;
@@ -31,6 +32,8 @@ public sealed partial class MainWindow : Window
     private bool _exitRequested;
     private nint _previousWindowProc;
     private TrayIconService? _trayIcon;
+    private readonly ConversionBatchProgress _batch = new();
+    private readonly object _trayQueueGate = new();
 
     public MainWindow()
     {
@@ -70,6 +73,9 @@ public sealed partial class MainWindow : Window
                 _trayIcon.RegistrationError.ToString()));
         }
         UpdateTrayStrings();
+        var runtime = App.Services.ConversionQueueRuntime;
+        runtime.Queue.Changed += OnTrayQueueChanged;
+        runtime.ProgressChanged += OnTrayProgressChanged;
     }
 
     public void ApplyWindowSettings(ApplicationSettings settings)
@@ -105,6 +111,9 @@ public sealed partial class MainWindow : Window
 
     internal void DisposeForExit()
     {
+        var runtime = App.Services.ConversionQueueRuntime;
+        runtime.Queue.Changed -= OnTrayQueueChanged;
+        runtime.ProgressChanged -= OnTrayProgressChanged;
         _trayIcon?.Dispose();
         _trayIcon = null;
         if (_previousWindowProc != 0)
@@ -189,11 +198,62 @@ public sealed partial class MainWindow : Window
             App.Services.Localization.GetString("Application.Tray.Open"),
             App.Services.Localization.GetString("Application.Tray.Exit"),
             App.Services.Localization.GetString("AppTitle"));
+        RefreshTrayProgress();
     }
 
-    private void ShowFromTray()
+    private void OnTrayQueueChanged(object? sender, ConversionQueueChangedEventArgs args)
     {
-        ShowWindow(_windowHandle, SwShow);
+        // Worker threads can publish snapshots out of order. Serialize fresh reads and dispatches.
+        lock (_trayQueueGate)
+        {
+            var snapshot = App.Services.ConversionQueueRuntime.Snapshot;
+            App.DispatcherQueue.TryEnqueue(() =>
+            {
+                if (_exitRequested || _trayIcon is null) return;
+                var result = _batch.Update(snapshot);
+                RefreshTrayProgress();
+                if (result is null) return;
+                var strings = App.Services.Localization;
+                var warning = result.Failed > 0 || result.Interrupted > 0;
+                var message = !warning && result.Skipped == 0
+                    ? string.Format(strings.GetString("Application.Tray.Success"), result.Succeeded)
+                    : string.Format(strings.GetString("Application.Tray.Results"),
+                        result.Succeeded, result.Failed, result.Skipped, result.Interrupted);
+                _trayIcon.ShowNotice(message, warning);
+            });
+        }
+    }
+
+    private void OnTrayProgressChanged(object? sender, ConversionProgressChangedEventArgs args)
+    {
+        App.DispatcherQueue.TryEnqueue(() =>
+        {
+            if (!_exitRequested && _batch.Report(args.Progress.JobId, args.Progress.Percentage,
+                args.Progress.Speed, args.Progress.EstimatedRemaining))
+                RefreshTrayProgress();
+        });
+    }
+
+    private void RefreshTrayProgress()
+    {
+        if (_trayIcon is null) return;
+        var strings = App.Services.Localization;
+        var title = strings.GetString("AppTitle");
+        if (_batch.Total == 0)
+        {
+            _trayIcon.UpdateTooltip(title);
+            return;
+        }
+
+        var heading = title + " · " + string.Format(strings.GetString("Application.Tray.Progress"),
+            Math.Floor(_batch.Overall), _batch.Finished, _batch.Total);
+        _trayIcon.UpdateTooltip(_batch.FormatTooltip(heading, strings.GetString("Application.Tray.Remaining")));
+    }
+
+    internal void ShowFromTray()
+    {
+        if (_exitRequested) return;
+        ShowWindow(_windowHandle, IsIconic(_windowHandle) ? 9 : SwShow);
         SetForegroundWindow(_windowHandle);
     }
 
@@ -206,11 +266,18 @@ public sealed partial class MainWindow : Window
 
         if (message == WmClose && !_exitRequested)
         {
+            if (_trayIcon?.IsRegistered != true)
+            {
+                _ = DispatcherQueue.TryEnqueue(async () => await App.ExitAsync());
+                return 0;
+            }
             ShowWindow(hWnd, SwHide);
+            if (!_trayIcon.ShowNotice(App.Services.Localization.GetString("Application.Tray.Background")))
+                ShowFromTray();
             return 0;
         }
 
-        if (message == WmSize && wParam.ToInt64() == SizeMinimized && !_exitRequested)
+        if (message == WmSize && wParam.ToInt64() == SizeMinimized && !_exitRequested && _trayIcon?.IsRegistered == true)
         {
             ShowWindow(hWnd, SwHide);
             return 0;
@@ -226,6 +293,10 @@ public sealed partial class MainWindow : Window
 
     [DllImport("user32.dll", EntryPoint = "CallWindowProcW")]
     private static extern nint CallWindowProc(nint previousWindowProc, nint hWnd, uint message, nint wParam, nint lParam);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool IsIconic(nint hWnd);
 
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]

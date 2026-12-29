@@ -106,7 +106,7 @@ public sealed class ApplicationServices : IDisposable
             processRunner,
             new LocalizationService(),
             new ThemeService(),
-            new ConversionQueueRuntime(settingsStore, queueStore, toolResolver, capabilityService, processRunner, conversionRunner));
+            new ConversionQueueRuntime(settingsStore, new PresetSelectionStore(applicationPaths, new AtomicJsonFileStore()), queueStore, toolResolver, capabilityService, processRunner, conversionRunner));
     }
 
     public void Dispose()

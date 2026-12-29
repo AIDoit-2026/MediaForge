@@ -14,6 +14,8 @@ namespace MediaForge.App.Services;
 public sealed class ConversionQueueRuntime : IDisposable
 {
     private readonly IApplicationSettingsStore _settingsStore;
+    private readonly PresetSelectionStore _selectionStore;
+    private Task _selectionWrite = Task.CompletedTask;
     private readonly IQueueStore _queueStore;
     private readonly IFfmpegToolResolver _toolResolver;
     private readonly IFfmpegCapabilityService _capabilityService;
@@ -24,6 +26,7 @@ public sealed class ConversionQueueRuntime : IDisposable
 
     public ConversionQueueRuntime(
         IApplicationSettingsStore settingsStore,
+        PresetSelectionStore selectionStore,
         IQueueStore queueStore,
         IFfmpegToolResolver toolResolver,
         IFfmpegCapabilityService capabilityService,
@@ -31,6 +34,7 @@ public sealed class ConversionQueueRuntime : IDisposable
         IConversionRunner conversionRunner)
     {
         _settingsStore = settingsStore;
+        _selectionStore = selectionStore;
         _queueStore = queueStore;
         _toolResolver = toolResolver;
         _capabilityService = capabilityService;
@@ -52,7 +56,21 @@ public sealed class ConversionQueueRuntime : IDisposable
 
     public void SetSelectedPreset(PresetDocument? preset)
     {
+        var previousId = SelectedPreset?.Id;
         SelectedPreset = preset;
+        if (previousId != preset?.Id)
+            _selectionWrite = SaveSelectionAsync(_selectionWrite, preset?.Id);
+    }
+
+    // UI selections can change again while the previous atomic write is in flight.
+    private async Task SaveSelectionAsync(Task previous, Guid? id)
+    {
+        await previous;
+        try { await _selectionStore.SaveAsync(id); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            App.ShowError("无法保存预设选择", ex.Message);
+        }
     }
 
     public ConversionParameterSnapshot CreateJobParameters() =>
@@ -62,8 +80,9 @@ public sealed class ConversionQueueRuntime : IDisposable
             ["audioEncoder"] = "aac"
         });
 
-    public async Task RestoreAsync(CancellationToken cancellationToken = default)
+    public async Task RestoreAsync(IUserPresetStore presets, CancellationToken cancellationToken = default)
     {
+        SelectedPreset = await _selectionStore.RestoreAsync(presets, cancellationToken);
         Queue.Restore(await _queueStore.LoadAsync(cancellationToken));
         var settings = await _settingsStore.LoadAsync(cancellationToken);
         _scheduler.SetMaximumConcurrency(settings.Settings.MaxConcurrentJobs);
@@ -100,6 +119,7 @@ public sealed class ConversionQueueRuntime : IDisposable
 
     public async Task StopAndPersistAsync(CancellationToken cancellationToken = default)
     {
+        await _selectionWrite;
         Exception? stopFailure = null;
         try
         {

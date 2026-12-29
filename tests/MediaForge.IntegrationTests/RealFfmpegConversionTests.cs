@@ -36,6 +36,14 @@ public sealed class RealFfmpegConversionTests : IDisposable
         Assert.Equal(0, generated.ExitCode);
         var input = await probe.ProbeAsync(inputPath);
 
+        var silent = Assert.Single(BuiltInPresetCatalog.All, p => p.Parameters.Values.ContainsKey("command") &&
+            p.Parameters.Values["command"] == PresetCommand.SilentHevc);
+        var silentOutput = await ConvertAsync(input, "silent.mp4", ConversionProfileFactory.Create(silent.Parameters), ffmpegPath, probe, process);
+        var stream = Assert.Single((await probe.ProbeAsync(silentOutput)).Streams);
+        Assert.Equal("hevc", stream.Codec);
+        Assert.Equal(320, stream.Width);
+        Assert.Equal(180, stream.Height);
+
         var videoOutput = await ConvertAsync(input, "video-output.mp4", ConversionProfile.CreateDefault() with
         {
             Filters = new VideoFilterSettings(null, new FrameSize(160, 90), VideoRotation.None, null)

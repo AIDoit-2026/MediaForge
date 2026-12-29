@@ -11,6 +11,14 @@ public sealed class FfmpegToolResolverTests : IDisposable
         Guid.NewGuid().ToString("N"));
 
     [Fact]
+    public void Relative_tool_paths_start_at_the_executable_directory()
+    {
+        var tools = CreateToolDirectory("ffmpeg");
+        var result = new FfmpegToolResolver(_root).Resolve(@".\ffmpeg");
+        Assert.Equal(tools, result.Toolset!.Directory);
+    }
+
+    [Fact]
     public void Resolve_prefers_a_complete_user_configured_directory()
     {
         var appDirectory = CreateToolDirectory("app");

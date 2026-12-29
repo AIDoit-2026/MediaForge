@@ -40,12 +40,12 @@ public sealed class FfmpegToolResolver : IFfmpegToolResolver
         return FfmpegToolResolution.Failure(ToolsNotFound);
     }
 
-    private static FfmpegToolset? TryCreateToolset(string directory, FfmpegToolSource source)
+    private FfmpegToolset? TryCreateToolset(string directory, FfmpegToolSource source)
     {
         string normalizedDirectory;
         try
         {
-            normalizedDirectory = Path.GetFullPath(directory);
+            normalizedDirectory = Path.GetFullPath(directory, _applicationDirectory);
         }
         catch (Exception error) when (error is ArgumentException or NotSupportedException or PathTooLongException)
         {

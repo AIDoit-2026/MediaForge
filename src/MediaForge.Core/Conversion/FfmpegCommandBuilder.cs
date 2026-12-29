@@ -32,6 +32,12 @@ public sealed class FfmpegCommandBuilder : ICommandBuilder
     {
         var arguments = CreateBaseArguments(job);
         AddTimeRange(arguments, job.Profile.TimeRange);
+        if (job.Profile.CommandOptions is { } options)
+        {
+            arguments.AddRange(options);
+            arguments.Add(job.TemporaryOutputPath);
+            return CreateInvocation(arguments);
+        }
         AddStreamMapping(arguments, job.Source, job.Profile);
         AddSelectedMetadata(arguments, job.Source.Metadata);
         AddVideoArguments(arguments, job.Profile.Video, job.Profile.Filters, job.Profile.ExternalSrtPath, pass, job.TwoPassLogFilePrefix);

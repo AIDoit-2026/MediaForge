@@ -15,6 +15,8 @@ public partial class App : Application
     private static readonly TimeSpan ExitTimeout = TimeSpan.FromSeconds(5);
     private static readonly object ShutdownGate = new();
     private static Task? _shutdownTask;
+    private EventWaitHandle? _activation;
+    private RegisteredWaitHandle? _activationWait;
     /// <summary>
     /// The main application window. Use <c>App.Window</c> from any class that needs
     /// the window reference (for dialogs, pickers, interop, etc.).
@@ -78,6 +80,11 @@ public partial class App : Application
         }
         finally
         {
+            if (Application.Current is App app)
+            {
+                app._activationWait?.Unregister(null);
+                app._activation?.Dispose();
+            }
             Application.Current.Exit();
         }
     }
@@ -136,13 +143,26 @@ public partial class App : Application
     {
         try
         {
-            Services = ApplicationServices.Create(AppContext.BaseDirectory);
+            // The named event also retains an activation request during cold startup.
+            _activation = new EventWaitHandle(false, EventResetMode.AutoReset,
+                @"Local\MediaForge.Activate.91df9856-9b10-4712-85fa-34481c5f61ac", out var firstInstance);
+            if (!firstInstance)
+            {
+                _activation.Set();
+                _activation.Dispose();
+                Exit();
+                return;
+            }
+            Services = ApplicationServices.Create(Path.GetDirectoryName(Environment.ProcessPath) ?? AppContext.BaseDirectory);
             await Services.UserPresetStore.EnsureBuiltInPresetsAsync();
-            await Services.ConversionQueueRuntime.RestoreAsync();
+            await Services.ConversionQueueRuntime.RestoreAsync(Services.UserPresetStore);
             var mainWindow = new MainWindow();
             Window = mainWindow;
             DispatcherQueue = Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread();
             Window.Activate();
+            _activationWait = ThreadPool.RegisterWaitForSingleObject(_activation,
+                (_, _) => DispatcherQueue.TryEnqueue(mainWindow.ShowFromTray),
+                null, Timeout.Infinite, executeOnlyOnce: false);
 
             _ = InitializeWindowAsync(mainWindow);
         }

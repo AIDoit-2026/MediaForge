@@ -92,17 +92,15 @@ public sealed partial class ConversionPage : Page
             new(null, App.Services.Localization.GetString("Conversion.PresetDefault"))
         };
         items.AddRange(presets.Select(preset => new PresetComboBoxItem(preset, PresetDisplay(preset))));
+        _presetLoaded = false;
         PresetComboBox.ItemsSource = items;
-        _presetLoaded = true;
         var selectedId = runtime.SelectedPreset?.Id;
         var selectedIndex = selectedId is { } id
             ? items.FindIndex(item => item.Preset?.Id == id)
             : 0;
         PresetComboBox.SelectedIndex = selectedIndex >= 0 ? selectedIndex : 0;
-        if (PresetComboBox.SelectedItem is not PresetComboBoxItem { Preset: not null })
-        {
-            runtime.SetSelectedPreset(null);
-        }
+        runtime.SetSelectedPreset(items[Math.Max(0, selectedIndex)].Preset);
+        _presetLoaded = true;
     }
 
     private static string PresetDisplay(PresetDocument preset) =>
@@ -111,8 +109,8 @@ public sealed partial class ConversionPage : Page
     private void OnPresetSelectionChanged(object sender, SelectionChangedEventArgs args)
     {
         if (!_presetLoaded) return;
-        var selected = PresetComboBox.SelectedItem as PresetComboBoxItem;
-        App.Services.ConversionQueueRuntime.SetSelectedPreset(selected?.Preset);
+        if (PresetComboBox.SelectedItem is PresetComboBoxItem selected)
+            App.Services.ConversionQueueRuntime.SetSelectedPreset(selected.Preset);
     }
 
     private async void OnOutputDirectoryModeChanged(object sender, SelectionChangedEventArgs args)
@@ -257,18 +255,11 @@ public sealed partial class ConversionPage : Page
         {
             new($"Output container {parameters.OutputContainer}", FfmpegFeatureKind.Muxer, parameters.OutputContainer)
         };
-        var values = parameters.Values;
-        if (!values.TryGetValue("videoMode", out var videoMode) || videoMode != "none")
-        {
-            if (values.TryGetValue("videoEncoder", out var videoEncoder))
-            {
-                requirements.Add(new FfmpegFeatureRequirement($"Video encoder {videoEncoder}", FfmpegFeatureKind.Encoder, videoEncoder));
-            }
-        }
-        if (values.TryGetValue("audioEncoder", out var audioEncoder))
-        {
-            requirements.Add(new FfmpegFeatureRequirement($"Audio encoder {audioEncoder}", FfmpegFeatureKind.Encoder, audioEncoder));
-        }
+        var profile = MediaForge.Core.Conversion.ConversionProfileFactory.Create(parameters);
+        if (profile.Video.Encoder is { } video)
+            requirements.Add(new FfmpegFeatureRequirement($"Video encoder {video}", FfmpegFeatureKind.Encoder, video));
+        if (profile.Audio.Encoder is { } audio)
+            requirements.Add(new FfmpegFeatureRequirement($"Audio encoder {audio}", FfmpegFeatureKind.Encoder, audio));
         return requirements;
     }
 

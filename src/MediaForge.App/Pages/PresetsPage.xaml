@@ -30,7 +30,7 @@
                             <TextBlock Text="{x:Bind Name}" Style="{StaticResource SubtitleTextBlockStyle}" />
                             <TextBlock
                                 Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                Text="{x:Bind Description}" />
+                                TextWrapping="Wrap" Text="{x:Bind Description}" />
                             <TextBlock
                                 Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"
                                 Text="{x:Bind SelectedText}"

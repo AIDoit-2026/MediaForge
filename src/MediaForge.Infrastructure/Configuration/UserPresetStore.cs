@@ -1,4 +1,5 @@
 using MediaForge.Core.Configuration;
+using MediaForge.Core.Conversion;
 
 namespace MediaForge.Infrastructure.Configuration;
 
@@ -25,6 +26,16 @@ public sealed class UserPresetStore(IApplicationPaths paths, AtomicJsonFileStore
             var result = await store.ReadAsync<PresetDocument?>(file, () => null, cancellationToken);
             if (result.Value is not null) presets.Add(PresetDocumentMigration.MigrateToCurrent(result.Value));
         }
+        foreach (var path in Directory.EnumerateFiles(directory, "*.ffmpeg"))
+        {
+            if (!TryReadFileName(path, out var id, out var format)) continue;
+            var lines = await File.ReadAllLinesAsync(path, cancellationToken);
+            if (lines.Length < 2 || !lines[0].StartsWith("# ", StringComparison.Ordinal)) continue;
+            var command = string.Join(" ", lines.Skip(1)).Trim();
+            var parameters = new ConversionParameterSnapshot(format, new Dictionary<string, string> { ["command"] = command });
+            presets.RemoveAll(p => p.Id == id);
+            presets.Add(new PresetDocument(PresetDocument.CurrentSchemaVersion, id, lines[0][2..], parameters));
+        }
         return presets.OrderBy(preset => preset.Name, StringComparer.OrdinalIgnoreCase).ToArray();
     }
 
@@ -48,7 +59,25 @@ public sealed class UserPresetStore(IApplicationPaths paths, AtomicJsonFileStore
         var directory = Path.Combine(paths.BaseDirectory, "Presents");
         Directory.CreateDirectory(directory);
         var targetPath = Path.Combine(directory, $"{FileNameFor(currentPreset)}.json");
-        await store.WriteAsync(targetPath, currentPreset, cancellationToken);
+        if (currentPreset.Parameters.Values.TryGetValue("command", out var command))
+        {
+            var format = currentPreset.Parameters.OutputContainer;
+            PresetCommand.Create(format, command);
+            targetPath = Path.Combine(directory, $"{FileNameFor(currentPreset)}.{format}.ffmpeg");
+            var temp = Path.Combine(directory, $"{Guid.NewGuid():N}.tmp");
+            try
+            {
+                var name = currentPreset.Name.ReplaceLineEndings(" ");
+                await File.WriteAllTextAsync(temp, $"# {name}{Environment.NewLine}{command}{Environment.NewLine}", cancellationToken);
+                File.Move(temp, targetPath, overwrite: true);
+            }
+            finally { File.Delete(temp); }
+        }
+        else
+        {
+            await store.WriteAsync(targetPath, currentPreset, cancellationToken);
+        }
+        RemoveCommandFiles(directory, currentPreset.Id, targetPath);
         foreach (var path in Directory.EnumerateFiles(directory, "*.json"))
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -85,6 +114,7 @@ public sealed class UserPresetStore(IApplicationPaths paths, AtomicJsonFileStore
         if (!paths.CanPersist) return;
         var directory = Path.Combine(paths.BaseDirectory, "Presents");
         if (!Directory.Exists(directory)) return;
+        RemoveCommandFiles(directory, presetId, null);
         foreach (var path in Directory.EnumerateFiles(directory, "*.json"))
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -94,6 +124,22 @@ public sealed class UserPresetStore(IApplicationPaths paths, AtomicJsonFileStore
                 File.Delete(path);
             }
         }
+    }
+
+    private static bool TryReadFileName(string path, out Guid id, out string format)
+    {
+        var stem = Path.GetFileNameWithoutExtension(path);
+        format = Path.GetExtension(stem).TrimStart('.');
+        var name = Path.GetFileNameWithoutExtension(stem);
+        return Guid.TryParseExact(name[(name.LastIndexOf('-') + 1)..], "N", out id) && PresetCommand.Formats.Contains(format);
+    }
+
+    private static void RemoveCommandFiles(string directory, Guid id, string? keep)
+    {
+        foreach (var path in Directory.EnumerateFiles(directory, "*.ffmpeg"))
+            if (!string.Equals(path, keep, StringComparison.OrdinalIgnoreCase) &&
+                TryReadFileName(path, out var existing, out _) && existing == id)
+                File.Delete(path);
     }
 
     private static string NormalizeName(string name)

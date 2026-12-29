@@ -21,6 +21,8 @@ public static class ConversionOptionCatalog
         new("opus", "Opus", "opus", ["opus"], [], ["libopus"])
     ];
 
+    public static ConversionFormatOption FindFormat(string id) => KnownFormats.Single(format => format.Id == id);
+
     public static ConversionOptions Create(
         FfmpegCapabilities capabilities,
         IEnumerable<HardwareEncoderAvailability>? hardwareAvailability = null)

@@ -65,6 +65,11 @@
     <ProjectReference Include="..\MediaForge.Infrastructure\MediaForge.Infrastructure.csproj" />
   </ItemGroup>
 
+  <ItemGroup Condition="'$(PublishSingleFile)' == 'true'">
+    <Content Include="$(MediaForgeCrtDir)/*.dll" Condition="'$(MediaForgeCrtDir)' != ''"
+             Link="%(Filename)%(Extension)" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+
   <!-- Publish Properties -->
   <PropertyGroup>
     <PublishReadyToRun>False</PublishReadyToRun>
