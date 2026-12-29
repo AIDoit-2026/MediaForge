@@ -1,66 +1,92 @@
-# MediaForge 媒体格式转换工具
+# MediaForge
 
-> 将 FFmpeg 命令行包装成 Windows 界面工具  
-> 完全由 AI 完成  
-> 首要工具 Codex CLI，模型 GPT-5.6 Sol
+Windows 上的本地音视频批量转换工具。用中文选项配置 FFmpeg 命令，按文件名筛选素材，再把多个文件加入转换队列。窗口收进托盘后，仍能查看每个文件和整个队列的预计剩余时间。
 
-MediaForge 是使用 C#、WinUI 3 和 Windows App SDK 开发的 portable 本地音视频转换工具。
+[快速开始](#快速开始) · [批量转换](#批量转换) · [配置预设](#配置预设) · [版本历史](CHANGELOG.md) · [编译与测试](#编译与测试)
 
-应用不包含 FFmpeg。用户需要把 `ffmpeg.exe` 和 `ffprobe.exe` 放在 `MediaForge.exe` 旁边，或在设置中指定它们所在的目录。相对路径以程序所在目录为基准，例如 `.\ffmpeg`。
+## 快速开始
 
-## 托盘进度
+**运行环境**为 Windows 10 1809（17763）及以上或 Windows 11，x64。自包含单文件版已带 .NET 和 Windows App SDK 运行时。转换需要另行准备同一套 [FFmpeg](https://ffmpeg.org/) 中的 `ffmpeg.exe` 和 `ffprobe.exe`。
 
-最小化或关闭窗口后，将鼠标悬停在托盘图标上，可查看本批总进度、整个队列的预计剩余时间和各文件的转换进度、实时倍速及预计剩余时间。比如 `42% 1.25× 剩余约 01:35` 表示该文件已转换 42%，每秒处理约 1.25 秒视频，预计还需 1 分 35 秒。暂时无法估算时显示 `…`。队列估时按当前并发数、等待文件时长和运行中任务的平均倍速推算，会随实际转换速度变化。所有任务结束后会收到汇总通知。
+1. 将 `MediaForge.exe` 放到一个可写目录，保留文件名。程序会在旁边创建 `config` 和 `Presents`。
+2. 把两个工具放到程序同目录，或按下方结构存放，然后在「设置 → FFmpeg 目录」填写 `.\ffmpeg`。相对路径以程序所在目录为基准。
+3. 在「转换」页拖入文件，选择预设和输出目录，点击「开始转换」。默认输出到源文件旁的 `output` 文件夹，例如 `片段_01_开场.converted.mp4`。
 
-## 命令行预设
+```text
+MediaForge/
+├── MediaForge.exe
+└── ffmpeg/
+    ├── ffmpeg.exe
+    └── ffprobe.exe
+```
 
-在“预设”中新增或编辑，选好输出格式后，可以逐项选择中文操作，也可以直接输入命令。下面的 MP4 预设保留视频原分辨率，使用 H.265 编码并去除音轨。
+程序优先检查设置中的目录，其次检查程序同目录。它不会从 `PATH` 搜索或自动下载 FFmpeg。
+
+## 批量转换
+
+点击「添加文件夹」，可按关键字、通配符或正则表达式筛选文件，也可包含子文件夹。以下示例在「过滤方式」中选择「正则表达式」，筛选以“片段_”和两位数字开头的 MP4 文件。
+
+```regex
+^片段_\d{2}.*\.mp4$
+```
+
+下图中，三个匹配的文件共用同一套 H.265 预设。前两个文件正在并行转换，第三个等待空位。
+
+![MediaForge 正在批量转换正则筛选出的三个 MP4 文件，显示总进度、单个文件进度、倍速和剩余时间](docs/screenshots/conversion.png)
+
+- **输出位置**可选源文件同级的 `output` 文件夹、设置中的默认文件夹，或在转换页直接指定。
+- **并行任务**可在设置中调整，范围为 1 至 4。任务越多，每个任务能分到的计算资源通常越少。
+- **后台运行**时，最小化或点击窗口关闭按钮会将程序收进托盘。双击托盘图标或重新运行程序可恢复窗口。要完全退出，请使用「退出应用」。
+- **托盘进度**显示总进度、队列估时和各文件的转换速度。例如 `42% 1.25× 剩余约 01:35` 表示每秒处理约 1.25 秒视频，该文件预计还需 1 分 35 秒。队列估时还计入等待文件的时长和可用并发数，数据不足时显示 `…`。整批结束后会收到结果汇总通知。
+
+## 配置预设
+
+在「预设」页点击「新增预设」或「编辑命令」。带星号的项目为必选项，每组单选。选项会更新下方的命令，也可以直接编辑命令文本。点击「用作当前预设」或在转换页选择预设后，程序立即记住选择，无需先执行转换。
+
+![编辑预设命令窗口，已选 MP4、H.265 压缩、去除音轨和保留原尺寸](docs/screenshots/presets.png)
+
+### 示例：保留原分辨率，压缩成无声 MP4
+
+按图选择视频、音频和分辨率，向下滚动，将画质设为「小体积 26」，编码速度设为「中等」。对应的命令如下。
 
 ```text
 ffmpeg -i {input} -c:v libx265 -crf 26 -preset medium -an {output}
 ```
 
-保留固定的 `{input}` 和 `{output}`。转换时程序会自动传入源文件和临时输出路径，文件名含空格也无需加引号。实际使用的是应用设置中的 FFmpeg。没有指定编码器时，保留的流默认直接复制。
+| 参数 | 作用 |
+| --- | --- |
+| `{input}`、`{output}` | 固定占位符。程序为每项任务填入路径，含空格也无需自行加引号。 |
+| `-c:v libx265` | 使用 x265 编码 H.265 视频。此示例没有缩放参数，保留原尺寸。 |
+| `-crf 26` | 控制画质。同一编码器下，数值越低通常画质越高，文件也越大。 |
+| `-preset medium` | 选择中等编码速度。 |
+| `-an` | 移除音轨。 |
 
-支持单输入、单输出和常用参数，包括 `-c:v`、`-c:a`、`-vn`、`-an`、`-crf`、`-preset`、`-b:v`、`-b:a`、`-vf scale=宽:高`、`-r`、`-pix_fmt` 和 `-movflags +faststart`。码率使用 `192k` 这样的写法。不能输入额外文件、管道或脚本。
+预设支持单输入、单输出及常用参数，例如 `-c:a`、`-vn`、`-b:v`、`-b:a`、`-vf scale=1920:1080`、`-r`、`-pix_fmt` 和 `-movflags +faststart`。码率可写成 `192k`。未指定编码器时，保留的流默认直接复制。预设不接受额外文件、管道或脚本。可用编码器取决于本机 FFmpeg 构建。
 
-新建或编辑保存的预设位于 `Presents` 目录，文件名以 `.<输出格式>.ffmpeg` 结尾。首行是 `# 预设名称`，下一行是命令。外部编辑后点击“重新加载”。旧 JSON 预设仍可读取，编辑保存后会替换为命令文件。
+### 配置与迁移
 
-## 项目状态
+| 位置 | 内容 |
+| --- | --- |
+| `config/settings.json` | 语言、主题、工具路径、输出目录和并发设置 |
+| `config/selected-preset.json` | 上次选择的预设 ID，预设改名后仍可恢复 |
+| `config/queue.json`、`config/logs/` | 任务队列和运行日志 |
+| `Presents/` | 内置预设和自定义预设，迁移时请保留此目录名 |
 
-MVP 需求和设计已经确定，正在按照任务清单开发：
+新建或编辑保存的预设文件以 `.<输出格式>.ffmpeg` 结尾。首行是 `# 预设名称`，下一行是命令。外部编辑后点击「重新加载文件」。旧 JSON 预设仍可读取，编辑保存后会转换为命令文件。
 
-- [需求文档](docs/Requirement.md)
-- [设计文档](docs/Design.md)
-- [任务清单](docs/Tasks.md)
-- [MVP 兼容矩阵](docs/CompatibilityMatrix.md)
+## 编译与测试
 
-## 开发流程记录
+项目使用 C#、.NET 10、WinUI 3 和 Windows App SDK。开发需要 .NET 10 SDK 和 WinUI 3 开发环境。构建自包含单文件版还需要 Visual Studio 的 C++ x64 工具及其可再发行文件。以下命令均在仓库根目录的 PowerShell 中执行。
 
-- 第一轮用免费的 Grok 网页端生成需求文档 `Requirement.md`。原文为英文，Codex 阅读后翻译并重构为中文需求。
-- Codex 分析需求，生成设计文档和任务清单。
-- 根据产品决策冻结 MVP 范围，开始搭建 WinUI 3 工程。
-
-## 本地验证
-
-在仓库根目录运行下列命令，可依次完成还原、Release 构建、Core/集成测试和 x64 portable 发布：
+### 发布自包含单文件版
 
 ```powershell
-.\eng\verify.ps1
+.\releaseSingleExe.ps1
 ```
 
-## 编译与运行
+生成 `output\MediaForge.exe`。发布前请退出该目录中正在运行的程序。此脚本不打包 FFmpeg 或 FFprobe。
 
-### 前置条件
-
-- Windows 10 1809（17763）或更新版本，x64。
-- 开发时需要 .NET 10 SDK，以及可用于 WinUI 3 的 Windows App SDK 开发环境。
-- 运行发布版时需要预先安装 x64 .NET 10 Desktop Runtime 与 Windows App Runtime 1.8 或兼容更新版本；发布目录不再携带这些运行时。
-- 若要实际转换媒体，请自行准备同一套 FFmpeg 中的 `ffmpeg.exe` 与 `ffprobe.exe`。开发仓库中的 `ffmpeg/` 仅供本机测试，未纳入 Git 或发布包。
-
-### Debug 编译与运行
-
-在仓库根目录执行：
+### 调试与验证
 
 ```powershell
 dotnet restore .\src\MediaForge.App\MediaForge.App.csproj -p:Platform=x64
@@ -68,34 +94,22 @@ dotnet build .\src\MediaForge.App\MediaForge.App.csproj -c Debug -p:Platform=x64
 & .\src\MediaForge.App\bin\x64\Debug\net10.0-windows10.0.26100.0\win-x64\MediaForge.exe
 ```
 
-这是 unpackaged WinUI 3 应用；请直接启动生成的 `MediaForge.exe`，而不是使用安装包或 MSIX 部署流程。
-
-### Release framework-dependent 发布与运行
-
-```powershell
-dotnet publish .\src\MediaForge.App\MediaForge.App.csproj -c Release -p:Platform=x64
-& .\artifacts\publish\framework-dependent-win-x64\MediaForge.exe
-```
-
-发布结果位于 `artifacts\publish\framework-dependent-win-x64\`，可整体复制到任意可写目录运行。首次运行会在该目录创建 `config\`，用于保存设置、队列和日志。此发布方式依赖目标电脑已安装的 x64 .NET 10 Desktop Runtime 与 Windows App Runtime，未安装时应用无法启动。
-
-将 `ffmpeg.exe` 和 `ffprobe.exe` 一同复制到 `MediaForge.exe` 所在目录；或者启动应用后在“设置”页指定二者所在的目录。应用不会从 PATH 查找、下载或更新 FFmpeg。
-
-### 测试
-
-完整的还原、Release 构建、单元测试、集成测试和 portable 发布：
+将本机测试用的两个 FFmpeg 工具放进仓库根目录的 `ffmpeg\`，然后执行以下命令进行还原、Release 构建、核心测试、集成测试和框架依赖版发布。
 
 ```powershell
 .\eng\verify.ps1
 ```
 
-仅运行测试时：
+仅发布框架依赖版可运行 `.\releaseExe.ps1`。请整体复制 `artifacts\publish\framework-dependent-win-x64\`，目标电脑需安装匹配的 x64 .NET 10 运行时和 Windows App Runtime 1.8。
 
-```powershell
-dotnet test .\tests\MediaForge.Core.Tests\MediaForge.Core.Tests.csproj -c Debug -p:Platform=x64
-dotnet test .\tests\MediaForge.IntegrationTests\MediaForge.IntegrationTests.csproj -c Debug -p:Platform=x64
-```
+## 项目资料
 
-## 许可证
+[版本历史](CHANGELOG.md) · [需求文档](docs/Requirement.md) · [设计文档](docs/Design.md) · [任务清单](docs/Tasks.md) · [兼容矩阵](docs/CompatibilityMatrix.md) · [测试媒体](docs/TestMedia.md)
 
-MediaForge 由 ccimage 开发，[项目源码](https://github.com/AIDoit-2026/MediaForge) 按 [MIT + No Capture License（MITNC-1.1）](LICENSE) 提供。该协议属于源码可用许可，详见[协议原文](https://github.com/the-shop/mitnc/blob/v1.1/LICENSE)。FFmpeg 是独立软件并使用自己的许可证，详见[第三方软件说明](THIRD_PARTY_NOTICES.md)。
+项目最初使用 Grok 网页端生成英文需求草案，由 Codex 翻译并重构为中文需求、整理设计和任务清单，随后使用 Codex CLI（GPT-5.6 Sol）开发 WinUI 3 应用。
+
+## 作者与许可
+
+作者为 **ccimage**。Copyright © 2026 AIDoit。
+
+[项目源码](https://github.com/AIDoit-2026/MediaForge) 按 [MIT + No Capture License（MITNC-1.1）](LICENSE) 提供，属于源码可用许可。详见[协议原文](https://github.com/the-shop/mitnc/blob/v1.1/LICENSE)。外置 FFmpeg 适用其自身的许可协议，详见[第三方软件说明](THIRD_PARTY_NOTICES.md)。
