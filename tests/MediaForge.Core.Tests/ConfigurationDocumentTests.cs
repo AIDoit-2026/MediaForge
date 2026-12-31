@@ -92,8 +92,9 @@ public sealed class ConfigurationDocumentTests
                 Assert.Equal("mp3", mp3.Parameters.OutputContainer);
                 Assert.Equal("libmp3lame", mp3.Parameters.Values["audioEncoder"]);
             },
-            silent => Assert.Equal("mp4", silent.Parameters.OutputContainer));
+            silent => Assert.Equal("mp4", silent.Parameters.OutputContainer),
+            ogg => Assert.Equal("ogg", ogg.Parameters.OutputContainer));
 
-        Assert.Equal(5, presets.Select(preset => preset.Id).Distinct().Count());
+        Assert.Equal(6, presets.Select(preset => preset.Id).Distinct().Count());
     }
 }

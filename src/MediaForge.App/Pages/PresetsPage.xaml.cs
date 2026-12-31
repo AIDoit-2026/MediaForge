@@ -76,12 +76,24 @@ public sealed partial class PresetsPage : Page
             AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MinHeight = 88,
             FontFamily = new Microsoft.UI.Xaml.Media.FontFamily("Consolas")
         };
+        var volume = new Slider { Minimum = 0, Maximum = 300, StepFrequency = 1, Value = 100 };
+        var resetVolume = new Button { Content = "恢复 100%", VerticalAlignment = VerticalAlignment.Bottom };
+        var volumeRow = new Grid { ColumnSpacing = 12 };
+        volumeRow.ColumnDefinitions.Add(new ColumnDefinition());
+        volumeRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        Grid.SetColumn(resetVolume, 1);
+        volumeRow.Children.Add(volume);
+        volumeRow.Children.Add(resetVolume);
+        var volumeHint = new TextBlock { TextWrapping = TextWrapping.Wrap, FontSize = 12 };
+        var volumePanel = new StackPanel { Spacing = 3, Children = { volumeRow, volumeHint } };
+        PresetSelections? current = null;
+        string? sliderCommand = null;
         var summary = new TextBlock { TextWrapping = TextWrapping.Wrap };
         var error = new TextBlock { TextWrapping = TextWrapping.Wrap };
         var hint = new TextBlock { Text = "* 为必选项，每组单选。视频和音频至少保留一项。", TextWrapping = TextWrapping.Wrap };
         var form = new StackPanel { Spacing = 12, MinWidth = 400, Children =
         {
-            hint, name, groups, summary, editor,
+            hint, name, groups, volumePanel, summary, editor,
             new TextBlock { Text = "{input} 代表源文件，{output} 代表输出文件。路径由任务自动填入。", TextWrapping = TextWrapping.Wrap }
         } };
         var scroll = new ScrollViewer { Content = form, MaxHeight = 510, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
@@ -123,9 +135,33 @@ public sealed partial class PresetsPage : Page
         static string Label(string codec) => codec switch
         {
             "libx264" => "H.264 压缩", "libx265" => "H.265 压缩", "libmp3lame" => "MP3",
-            "flac" => "FLAC 无损", "alac" => "ALAC 无损", "libopus" => "Opus",
+            "flac" => "FLAC 无损", "alac" => "ALAC 无损", "libopus" => "Opus", "libvorbis" => "Vorbis",
             "pcm_s16le" => "PCM 无损", "libvpx-vp9" => "VP9", "libsvtav1" => "AV1 (SVT)",
             "libaom-av1" => "AV1 (AOM)", _ => codec.ToUpperInvariant()
+        };
+
+        void RefreshVolume(int percent)
+        {
+            volume.Header = $"音量 · {percent}%";
+            resetVolume.IsEnabled = percent != 100;
+            volumeHint.Text = percent switch
+            {
+                0 => "静音，保留音轨。",
+                > 100 => "放大音量可能导致削波失真，建议先试听。",
+                _ => "100% 保持原音量，0% 静音。"
+            };
+        }
+        resetVolume.Click += (_, _) => volume.Value = 100;
+        volume.ValueChanged += (_, args) =>
+        {
+            if (current is null || current.Audio is "none" or "copy") return;
+            var percent = (int)Math.Round(args.NewValue);
+            if (percent == current.VolumePercent) return;
+            current.VolumePercent = percent;
+            RefreshVolume(percent);
+            sliderCommand = current.Command;
+            summary.Text = PresetCommand.Describe(sliderCommand);
+            editor.Text = sliderCommand;
         };
 
         void Preview()
@@ -134,6 +170,10 @@ public sealed partial class PresetsPage : Page
             try
             {
                 var state = new PresetSelections(editor.Text);
+                current = state;
+                volumePanel.Visibility = state.Audio is "none" or "copy" ? Visibility.Collapsed : Visibility.Visible;
+                volume.Value = state.VolumePercent;
+                RefreshVolume(state.VolumePercent);
                 groups.IsHitTestVisible = true;
                 groups.Children.Clear();
                 void Update()
@@ -166,13 +206,25 @@ public sealed partial class PresetsPage : Page
                     if (state.Video is "libx264" or "libx265")
                         Options("编码速度 · 可选", "-preset", [("", "默认"), ("fast", "快速"), ("medium", "中等"), ("slow", "慢速")]);
                 }
-                if (state.Audio is "aac" or "libmp3lame" or "libopus")
+                if (state.Audio is "aac" or "libmp3lame" or "libopus" or "libvorbis")
                     Options("音频码率 · 可选", "-b:a", [("", "默认"), ("128k", "128 kbps"), ("192k", "192 kbps"), ("256k", "256 kbps")]);
                 summary.Text = PresetCommand.Describe(editor.Text);
             }
-            catch (FormatException ex) { groups.IsHitTestVisible = false; error.Text = ex.Message; }
+            catch (FormatException ex)
+            {
+                current = null;
+                volumePanel.Visibility = Visibility.Collapsed;
+                groups.IsHitTestVisible = false;
+                error.Text = ex.Message;
+            }
         }
-        editor.TextChanged += (_, _) => Preview();
+        editor.TextChanged += (_, _) =>
+        {
+            // Keep the slider and its current drag intact when it updates the command.
+            var fromSlider = editor.Text == sliderCommand;
+            sliderCommand = null;
+            if (!fromSlider) Preview();
+        };
         Preview();
         var dialog = new ContentDialog
         {

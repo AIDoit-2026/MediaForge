@@ -18,6 +18,7 @@ public static class ConversionOptionCatalog
         new("m4a", "M4A / AAC", "m4a", ["ipod", "mp4"], [], ["aac"]),
         new("flac", "FLAC", "flac", ["flac"], [], ["flac"]),
         new("wav", "WAV", "wav", ["wav"], [], ["pcm_s16le"]),
+        new("ogg", "Ogg", "ogg", ["ogg"], [], ["libvorbis", "libopus"]),
         new("opus", "Opus", "opus", ["opus"], [], ["libopus"])
     ];
 

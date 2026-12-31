@@ -107,5 +107,5 @@ public static class ConversionProfileFactory
     private static string? TryGetValue(IReadOnlyDictionary<string, string> values, string key) =>
         values.TryGetValue(key, out var value) ? value : null;
 
-    private static bool IsAudioOnlyContainer(string container) => container is "mp3" or "m4a" or "flac" or "wav" or "opus";
+    private static bool IsAudioOnlyContainer(string container) => container is "mp3" or "m4a" or "flac" or "wav" or "ogg" or "opus";
 }

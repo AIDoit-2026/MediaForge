@@ -73,6 +73,33 @@ public sealed class RealFfmpegConversionTests : IDisposable
         var mp3Info = await probe.ProbeAsync(mp3Output);
         Assert.DoesNotContain(mp3Info.Streams, stream => stream.Type == MediaStreamType.Video);
         Assert.Contains(mp3Info.Streams, stream => stream.Type == MediaStreamType.Audio && stream.Codec == "mp3");
+
+        var wav = ConversionProfileFactory.Create(PresetCommand.Create("wav", "ffmpeg -i {input} -vn -c:a pcm_s16le {output}"));
+        var wavOutput = await ConvertAsync(audioInfo, "source.wav", wav, ffmpegPath, probe, process);
+        var wavInfo = await probe.ProbeAsync(wavOutput);
+        var quieter = ConversionProfileFactory.Create(PresetCommand.Create("wav",
+            "ffmpeg -i {input} -vn -c:a pcm_s16le -af volume=0.5 {output}"));
+        var quietPath = await ConvertAsync(wavInfo, "quiet.wav", quieter, ffmpegPath, probe, process);
+        async Task<double> MeanDecibelsAsync(string path)
+        {
+            var measure = await process.RunAsync(ffmpegPath,
+                ["-hide_banner", "-i", path, "-af", "volumedetect", "-f", "null", "-"]);
+            Assert.Equal(0, measure.ExitCode);
+            var match = System.Text.RegularExpressions.Regex.Match(measure.StandardError, @"mean_volume: (-?[0-9.]+) dB");
+            Assert.True(match.Success, measure.StandardError);
+            return double.Parse(match.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture);
+        }
+        Assert.InRange(await MeanDecibelsAsync(wavOutput) - await MeanDecibelsAsync(quietPath), 5.8, 6.2);
+
+        var ogg = Assert.Single(BuiltInPresetCatalog.All, p => p.Parameters.OutputContainer == "ogg");
+        var oggProfile = ConversionProfileFactory.Create(ogg.Parameters);
+        foreach (var source in new[] { mp3Info, wavInfo })
+        {
+            var converted = await ConvertAsync(source, Path.GetFileName(source.Path) + ".ogg", oggProfile, ffmpegPath, probe, process);
+            var result = await probe.ProbeAsync(converted);
+            Assert.Equal("ogg", result.Container);
+            Assert.Equal("vorbis", Assert.Single(result.Streams).Codec);
+        }
     }
 
     public void Dispose()

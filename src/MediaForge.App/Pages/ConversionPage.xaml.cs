@@ -260,6 +260,8 @@ public sealed partial class ConversionPage : Page
             requirements.Add(new FfmpegFeatureRequirement($"Video encoder {video}", FfmpegFeatureKind.Encoder, video));
         if (profile.Audio.Encoder is { } audio)
             requirements.Add(new FfmpegFeatureRequirement($"Audio encoder {audio}", FfmpegFeatureKind.Encoder, audio));
+        if (profile.CommandOptions?.Contains("-af") == true)
+            requirements.Add(new FfmpegFeatureRequirement("Audio volume", FfmpegFeatureKind.Filter, "volume"));
         return requirements;
     }
 

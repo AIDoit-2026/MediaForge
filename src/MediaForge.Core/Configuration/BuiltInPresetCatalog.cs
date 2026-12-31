@@ -51,7 +51,12 @@ public static class BuiltInPresetCatalog
             PresetDocument.CurrentSchemaVersion,
             Guid.Parse("ea80f4a8-fb35-488c-883b-bd670ab48927"),
             "H.265 压缩（原分辨率、无音轨）",
-            Conversion.PresetCommand.Create("mp4", Conversion.PresetCommand.SilentHevc))
+            Conversion.PresetCommand.Create("mp4", Conversion.PresetCommand.SilentHevc)),
+        new PresetDocument(
+            PresetDocument.CurrentSchemaVersion,
+            Guid.Parse("8c45d42c-41b1-44a7-b975-a068552eaf1b"),
+            "OGG 音频（Vorbis）",
+            Conversion.PresetCommand.Create("ogg", "ffmpeg -i {input} -vn -c:a libvorbis {output}"))
     ];
 
     public static PresetDocument? Find(Guid id) => All.FirstOrDefault(preset => preset.Id == id);
