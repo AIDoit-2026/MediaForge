@@ -118,7 +118,7 @@
                 <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
             <ListView
-                x:Name="MediaListView"
+                x:Name="MediaListView" ContextRequested="OnMediaContextRequested"
                 SelectionMode="Extended" SelectionChanged="OnMediaSelectionChanged"
                 IsItemClickEnabled="False">
                 <ListView.ItemTemplate>

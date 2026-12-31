@@ -134,10 +134,11 @@ public sealed partial class ConversionPage : Page
         RefreshVolume();
     }
 
-    private static bool IsEditable(ImportedMediaRow row) => row.JobId is null && row.Source is not null;
+    private static bool IsPending(ImportedMediaRow row) => row.JobId is null && row.Source is not null;
+    private static bool IsEditable(ImportedMediaRow row) => IsPending(row) || row.JobStatus == ConversionJobStatus.Succeeded;
 
     private ImportedMediaRow[] VolumeTargets() =>
-        (MediaListView.SelectedItems.Count == 0 ? _media.AsEnumerable() : MediaListView.SelectedItems.Cast<ImportedMediaRow>())
+        (MediaListView.SelectedItems.Count == 0 ? _media.Where(IsPending) : MediaListView.SelectedItems.Cast<ImportedMediaRow>())
             .Where(IsEditable).ToArray();
 
     private void OnMediaSelectionChanged(object sender, SelectionChangedEventArgs args)
@@ -250,8 +251,36 @@ public sealed partial class ConversionPage : Page
         ToolTipService.SetToolTip(ToggleCommandBarButton, label);
     }
 
-    private async void OnStartClick(object sender, RoutedEventArgs args)
+    private void OnMediaContextRequested(UIElement sender, Microsoft.UI.Xaml.Input.ContextRequestedEventArgs args)
     {
+        var element = args.OriginalSource as DependencyObject;
+        while (element is not null && element is not ListViewItem)
+            element = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetParent(element);
+        if (element is not ListViewItem { Content: ImportedMediaRow { JobStatus: ConversionJobStatus.Succeeded } row } item)
+            return;
+
+        var menu = new MenuFlyout();
+        var regenerate = new MenuFlyoutItem
+        {
+            Text = App.Services.Localization.GetString("Conversion.Regenerate"),
+            Icon = new SymbolIcon(Symbol.Refresh)
+        };
+        regenerate.Click += async (_, _) => await StartConversionAsync(row);
+        menu.Items.Add(regenerate);
+        if (args.TryGetPosition(item, out var point)) menu.ShowAt(item, point);
+        else menu.ShowAt(item);
+        args.Handled = true;
+    }
+
+    private async void OnStartClick(object sender, RoutedEventArgs args) => await StartConversionAsync(null);
+
+    private bool _preparingJobs;
+
+    private async Task StartConversionAsync(ImportedMediaRow? regenerate)
+    {
+        if (_preparingJobs) return;
+        _preparingJobs = true;
+        StartButton.IsEnabled = false;
         try
         {
             await PersistOutputDirectorySettingsAsync();
@@ -269,13 +298,18 @@ public sealed partial class ConversionPage : Page
                 return;
             }
 
+            var runtime = App.Services.ConversionQueueRuntime;
+            var parameters = runtime.CreateJobParameters();
+            var rows = regenerate is null ? _media.Where(IsPending).ToArray() : new[] { regenerate };
+            var sources = new List<(MediaForge.Core.Media.MediaSourceInfo Source, ConversionParameterSnapshot Parameters)>();
+            foreach (var row in rows)
+            {
+                var jobParameters = parameters with { VolumePercent = _canAdjustVolume ? row.Volume.Percent : 100 };
+                var source = regenerate is null ? row.Source! :
+                    await new FfprobeMediaProbeService(resolution.Toolset!, App.Services.FfmpegProcessRunner).ProbeAsync(row.Path);
+                sources.Add((source, jobParameters));
+            }
             var capabilities = await App.Services.FfmpegCapabilityService.GetAsync(resolution.Toolset!, forceRefresh: false);
-            var parameters = App.Services.ConversionQueueRuntime.CreateJobParameters();
-            var sources = _media.Where(IsEditable)
-                .Select(row => (Source: row.Source!, Parameters: parameters with
-                {
-                    VolumePercent = _canAdjustVolume ? row.Volume.Percent : 100
-                })).ToArray();
             var requirements = PresetFeatureRequirements(parameters, sources.Any(s => s.Parameters.VolumePercent != 100));
             var guard = new FfmpegFeatureGuard();
             var unsupported = requirements
@@ -289,34 +323,40 @@ public sealed partial class ConversionPage : Page
                 return;
             }
 
-            if (sources.Length == 0)
+            if (sources.Count == 0 || rows.Any(row => !_media.Contains(row)))
             {
                 ShowStatus(App.Services.Localization.GetString("Conversion.NoFilesToQueue"), InfoBarSeverity.Warning);
                 return;
             }
 
-            var jobs = App.Services.ConversionQueueRuntime.AddDefaultJobs(sources, settings);
-            foreach (var job in jobs)
+            IReadOnlyList<ConversionJobSnapshot> jobs = regenerate is null
+                ? runtime.AddDefaultJobs(sources, settings)
+                : [runtime.Regenerate(regenerate.JobId!.Value, sources[0].Source, sources[0].Parameters, settings)];
+            for (var i = 0; i < jobs.Count; i++)
             {
-                var index = _media.ToList().FindIndex(row => string.Equals(row.Path, job.InputPath, StringComparison.OrdinalIgnoreCase) && row.JobId is null);
-                if (index >= 0)
+                var job = jobs[i];
+                var index = _media.IndexOf(rows[i]);
+                _media[index] = ImportedMediaRow.Create(job.InputPath, sources[i].Source, null) with
                 {
-                    _media[index] = _media[index] with
-                    {
-                        Volume = new FileVolume { Percent = job.Parameters.VolumePercent },
-                        JobId = job.Id,
-                        JobStatus = MediaForge.Core.Jobs.ConversionJobStatus.Queued,
-                        QueueStatus = QueueStatusText(MediaForge.Core.Jobs.ConversionJobStatus.Queued)
-                    };
-                }
+                    Volume = new FileVolume { Percent = job.Parameters.VolumePercent },
+                    JobId = job.Id,
+                    JobStatus = ConversionJobStatus.Queued,
+                    QueueStatus = QueueStatusText(ConversionJobStatus.Queued)
+                };
             }
-            await App.Services.ConversionQueueRuntime.StartAsync();
+            UpdateOverallProgress();
+            await runtime.StartAsync(resumeInterrupted: regenerate is null);
             ShowStatus(string.Format(App.Services.Localization.GetString("Conversion.QueuedCount"), jobs.Count), InfoBarSeverity.Success);
         }
         catch (OperationCanceledException) { throw; }
         catch (Exception error)
         {
             App.ShowError("Conversion cannot start", error.Message);
+        }
+        finally
+        {
+            _preparingJobs = false;
+            StartButton.IsEnabled = true;
         }
     }
 
@@ -363,6 +403,7 @@ public sealed partial class ConversionPage : Page
                     continue;
                 }
                 if (row.JobStatus == job.Status) continue;
+                if (job.Status == ConversionJobStatus.Succeeded) row.Volume.Enabled = _canAdjustVolume;
                 _media[index] = row with { JobStatus = job.Status, QueueStatus = QueueStatusText(job.Status) };
             }
             UpdateOverallProgress();

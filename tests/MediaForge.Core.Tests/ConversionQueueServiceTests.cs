@@ -6,6 +6,30 @@ namespace MediaForge.Core.Tests;
 public sealed class ConversionQueueServiceTests
 {
     [Fact]
+    public void Regeneration_replaces_only_the_completed_row_and_preserves_the_original_file()
+    {
+        var queue = new ConversionQueueService();
+        var first = queue.Add("input.wav", "old.mp3", ConversionParameterSnapshot.CreateDefault());
+        var other = queue.Add("other.wav", "other.mp3", ConversionParameterSnapshot.CreateDefault());
+        var parameters = new ConversionParameterSnapshot("ogg", new Dictionary<string, string>()) { VolumePercent = 75 };
+        queue.Queue(first.Id);
+        queue.Start(first.Id);
+        Assert.Throws<InvalidOperationException>(() => queue.Regenerate(first.Id, "new.ogg", parameters, null));
+        queue.Complete(first.Id);
+        var restored = new ConversionQueueService();
+        restored.Restore(queue.CreateDocument());
+        var next = restored.Regenerate(first.Id, "new.ogg", parameters, TimeSpan.FromMinutes(1));
+        Assert.NotEqual(first.Id, next.Id);
+        Assert.Equal(first.InputPath, next.InputPath);
+        Assert.Equal("new.ogg", next.OutputPath);
+        Assert.Equal(ConversionJobStatus.Queued, next.Status);
+        Assert.True(next.Parameters.PreserveExistingOutput);
+        Assert.Equal(75, next.Parameters.VolumePercent);
+        Assert.Equal(new[] { next.Id, other.Id }, restored.GetSnapshot().Jobs.Select(job => job.Id));
+        Assert.Throws<KeyNotFoundException>(() => restored.Regenerate(first.Id, "again.ogg", parameters, null));
+    }
+
+    [Fact]
     public void Service_exposes_only_snapshots_and_raises_change_for_add_reorder_and_remove()
     {
         var service = new ConversionQueueService();

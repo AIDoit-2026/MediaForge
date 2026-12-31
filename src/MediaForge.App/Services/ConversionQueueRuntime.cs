@@ -108,13 +108,23 @@ public sealed class ConversionQueueRuntime : IDisposable
         return added;
     }
 
-    public async Task StartAsync(CancellationToken cancellationToken = default)
+    public ConversionJobSnapshot Regenerate(Guid id, MediaSourceInfo source, ConversionParameterSnapshot parameters,
+        ApplicationSettings settings)
+    {
+        var target = CreateDefaultOutputPath(source.Path, settings, parameters.OutputContainer);
+        Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+        var output = MediaForge.Core.Naming.OutputConflictResolver.Resolve(target, OutputConflictPolicy.AutoRename, File.Exists);
+        return Queue.Regenerate(id, output.OutputPath, parameters, source.Duration);
+    }
+
+    public async Task StartAsync(bool resumeInterrupted = true, CancellationToken cancellationToken = default)
     {
         var settings = await _settingsStore.LoadAsync(cancellationToken);
         _scheduler.SetMaximumConcurrency(settings.Settings.MaxConcurrentJobs);
-        foreach (var interrupted in Queue.GetSnapshot().Jobs.Where(job => job.Status == ConversionJobStatus.Interrupted))
+        if (resumeInterrupted)
         {
-            Queue.Retry(interrupted.Id);
+            foreach (var interrupted in Queue.GetSnapshot().Jobs.Where(job => job.Status == ConversionJobStatus.Interrupted))
+                Queue.Retry(interrupted.Id);
         }
         _ = _scheduler.StartQueuedJobsAsync();
     }
@@ -167,9 +177,10 @@ public sealed class ConversionQueueRuntime : IDisposable
             var plan = new FfmpegCommandBuilder().Build(spec);
             var startedAt = DateTimeOffset.UtcNow;
             var reporter = new Progress<FfmpegProgressUpdate>(update => ReportProgress(job.Id, source.Duration, startedAt, update));
+            var policy = job.Parameters.PreserveExistingOutput ? OutputConflictPolicy.AutoRename : settings.OutputConflictPolicy;
             var result = _conversionRunner is IConversionProgressRunner progressRunner
-                ? await progressRunner.RunWithProgressAsync(toolset.FfmpegPath, plan, settings.OutputConflictPolicy, reporter, cancellationToken)
-                : await _conversionRunner.RunAsync(toolset.FfmpegPath, plan, settings.OutputConflictPolicy, cancellationToken);
+                ? await progressRunner.RunWithProgressAsync(toolset.FfmpegPath, plan, policy, reporter, cancellationToken)
+                : await _conversionRunner.RunAsync(toolset.FfmpegPath, plan, policy, cancellationToken);
             if (result.Skipped)
             {
                 throw new ConversionSkippedException();

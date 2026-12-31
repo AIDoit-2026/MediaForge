@@ -71,4 +71,5 @@
   <data name="Conversion.VolumeSelected" xml:space="preserve"><value>Apply to {0} selected files</value></data>
   <data name="Conversion.VolumeAll" xml:space="preserve"><value>Apply to all pending and newly added files</value></data>
   <data name="Conversion.VolumeHint" xml:space="preserve"><value>0% mutes the track. 100% keeps the original volume. Boosting may cause clipping.</value></data>
+  <data name="Conversion.Regenerate" xml:space="preserve"><value>Generate again</value></data>
 </root>

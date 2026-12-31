@@ -39,6 +39,28 @@ public sealed class ConversionQueueService
         return added;
     }
 
+    public ConversionJobSnapshot Regenerate(Guid completedId, string outputPath,
+        ConversionParameterSnapshot parameters, TimeSpan? duration)
+    {
+        ConversionQueueSnapshot snapshot;
+        ConversionJobSnapshot replacement;
+        lock (_gate)
+        {
+            var original = Find(completedId);
+            if (original.Status != ConversionJobStatus.Succeeded)
+                throw new InvalidOperationException("Only completed conversions can be regenerated.");
+
+            // A fresh ID isolates late progress callbacks and temporary files from the previous run.
+            var job = new ConversionJob(Guid.NewGuid(), original.InputPath, outputPath, ConversionJobStatus.Queued,
+                parameters with { PreserveExistingOutput = true }) { SourceDuration = duration };
+            _jobs[_jobs.IndexOf(original)] = job;
+            replacement = ConversionJobSnapshot.From(job);
+            snapshot = CreateSnapshot();
+        }
+        RaiseChanged(snapshot);
+        return replacement;
+    }
+
     public void Remove(Guid jobId)
     {
         ConversionQueueSnapshot snapshot;
