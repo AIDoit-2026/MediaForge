@@ -189,6 +189,7 @@ public sealed class ConversionQueueRuntime : IDisposable
             {
                 throw new InvalidOperationException(result.StandardError);
             }
+            if (result.OutputPath is { } actualPath) Queue.RecordCommittedOutput(job.Id, actualPath);
         }
         catch (Exception error) when (error is not OperationCanceledException)
         {

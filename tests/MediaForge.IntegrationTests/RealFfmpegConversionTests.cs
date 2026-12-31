@@ -2,6 +2,7 @@ using MediaForge.Core.Configuration;
 using MediaForge.Core.Conversion;
 using MediaForge.Core.Ffmpeg;
 using MediaForge.Core.Media;
+using MediaForge.Core.Jobs;
 using MediaForge.Infrastructure.Ffmpeg;
 using MediaForge.Infrastructure.Output;
 using Xunit.Sdk;
@@ -99,6 +100,21 @@ public sealed class RealFfmpegConversionTests : IDisposable
             var result = await probe.ProbeAsync(converted);
             Assert.Equal("ogg", result.Container);
             Assert.Equal("vorbis", Assert.Single(result.Streams).Codec);
+
+            var queue = new ConversionQueueService();
+            var first = queue.Add(source.Path, converted, ogg.Parameters);
+            queue.Queue(first.Id);
+            queue.Start(first.Id);
+            queue.Complete(first.Id);
+            var again = queue.Regenerate(first.Id, converted, ogg.Parameters with { VolumePercent = 25 }, source.Duration);
+            queue.Start(again.Id);
+            var regenerated = await ConvertAsync(source, Path.GetFileName(converted),
+                ConversionProfileFactory.Create(again.Parameters), ffmpegPath, probe, process);
+            Assert.NotEqual(converted, regenerated);
+            queue.RecordCommittedOutput(again.Id, regenerated);
+            queue.Complete(again.Id);
+            Assert.Equal(regenerated, Assert.Single(queue.CreateDocument().Jobs).OutputPath);
+            Assert.InRange(await MeanDecibelsAsync(converted) - await MeanDecibelsAsync(regenerated), 11.5, 12.5);
         }
     }
 

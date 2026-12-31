@@ -138,7 +138,7 @@ public sealed partial class ConversionPage : Page
     private static bool IsEditable(ImportedMediaRow row) => IsPending(row) || row.JobStatus == ConversionJobStatus.Succeeded;
 
     private ImportedMediaRow[] VolumeTargets() =>
-        (MediaListView.SelectedItems.Count == 0 ? _media.Where(IsPending) : MediaListView.SelectedItems.Cast<ImportedMediaRow>())
+        (MediaListView.SelectedItems.Count == 0 ? _media.AsEnumerable() : MediaListView.SelectedItems.Cast<ImportedMediaRow>())
             .Where(IsEditable).ToArray();
 
     private void OnMediaSelectionChanged(object sender, SelectionChangedEventArgs args)
@@ -262,7 +262,8 @@ public sealed partial class ConversionPage : Page
         var menu = new MenuFlyout();
         var regenerate = new MenuFlyoutItem
         {
-            Text = App.Services.Localization.GetString("Conversion.Regenerate"),
+            Text = App.Services.Localization.GetString("Conversion.Regenerate") +
+                (_canAdjustVolume ? $" · {App.Services.Localization.GetString("Conversion.Volume")} {row.Volume.Percent}%" : ""),
             Icon = new SymbolIcon(Symbol.Refresh)
         };
         regenerate.Click += async (_, _) => await StartConversionAsync(row);
@@ -404,8 +405,15 @@ public sealed partial class ConversionPage : Page
                 }
                 if (row.JobStatus == job.Status) continue;
                 if (job.Status == ConversionJobStatus.Succeeded) row.Volume.Enabled = _canAdjustVolume;
-                _media[index] = row with { JobStatus = job.Status, QueueStatus = QueueStatusText(job.Status) };
+                _media[index] = row with
+                {
+                    JobStatus = job.Status,
+                    QueueStatus = QueueStatusText(job),
+                    ProgressText = job.Status == ConversionJobStatus.Succeeded ? null : row.ProgressText,
+                    ProgressPercentage = job.Status == ConversionJobStatus.Succeeded ? 100 : row.ProgressPercentage
+                };
             }
+            RefreshVolume();
             UpdateOverallProgress();
         });
     }
@@ -416,7 +424,7 @@ public sealed partial class ConversionPage : Page
         {
             for (var index = 0; index < _media.Count; index++)
             {
-                if (_media[index].JobId != args.Progress.JobId) continue;
+                if (_media[index].JobId != args.Progress.JobId || _media[index].JobStatus != ConversionJobStatus.Running) continue;
                 _media[index] = _media[index] with
                 {
                     ProgressPercentage = args.Progress.Percentage ?? 0,
@@ -457,6 +465,15 @@ public sealed partial class ConversionPage : Page
         MediaForge.Core.Jobs.ConversionJobStatus.Failed or
         MediaForge.Core.Jobs.ConversionJobStatus.Skipped or
         MediaForge.Core.Jobs.ConversionJobStatus.Interrupted;
+
+    internal static string QueueStatusText(ConversionJobSnapshot job)
+    {
+        var status = QueueStatusText(job.Status);
+        if (job.Status != ConversionJobStatus.Succeeded) return status;
+        var volume = job.Parameters.VolumePercent == 100 ? "" :
+            " · " + string.Format(App.Services.Localization.GetString("Conversion.AppliedVolume"), job.Parameters.VolumePercent);
+        return $"{status}{volume} · {Path.GetFileName(job.OutputPath)}";
+    }
 
     internal static string QueueStatusText(MediaForge.Core.Jobs.ConversionJobStatus status) =>
         App.Services.Localization.GetString($"Conversion.Status.{status}");
@@ -604,7 +621,7 @@ public sealed record ImportedMediaRow(
     public static ImportedMediaRow FromJob(MediaForge.Core.Jobs.ConversionJobSnapshot job) =>
         new(job.InputPath, System.IO.Path.GetFileName(job.InputPath),
             string.Format(App.Services.Localization.GetString("Conversion.Output"), job.OutputPath),
-            null, job.Id, job.Status, ConversionPage.QueueStatusText(job.Status), 0, Visibility.Collapsed, null) { Volume = new FileVolume { Percent = job.Parameters.VolumePercent } };
+            null, job.Id, job.Status, ConversionPage.QueueStatusText(job), 0, Visibility.Collapsed, null) { Volume = new FileVolume { Percent = job.Parameters.VolumePercent } };
 
     private static string Format(MediaForge.Core.Media.MediaSourceInfo media)
     {

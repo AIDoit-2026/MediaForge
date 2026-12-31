@@ -114,6 +114,18 @@ public sealed class ConversionQueueService
 
     public void Start(Guid jobId) => Transition(jobId, job => job.Start());
 
+    // The scheduler publishes the updated path with the subsequent completion event.
+    public void RecordCommittedOutput(Guid jobId, string path)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(path);
+        lock (_gate)
+        {
+            var job = Find(jobId);
+            if (job.Status != ConversionJobStatus.Running) throw new InvalidOperationException("Job is not running.");
+            job.OutputPath = path;
+        }
+    }
+
     public void Complete(Guid jobId) => Transition(jobId, job => job.Complete());
 
     public void Skip(Guid jobId) => Transition(jobId, job => job.Skip());

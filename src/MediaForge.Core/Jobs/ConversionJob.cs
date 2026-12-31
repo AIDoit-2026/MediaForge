@@ -32,7 +32,7 @@ public sealed class ConversionJob
 
     public string InputPath { get; }
 
-    public string OutputPath { get; }
+    public string OutputPath { get; internal set; }
 
     public ConversionJobStatus Status { get; private set; }
 
