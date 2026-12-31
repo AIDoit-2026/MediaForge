@@ -78,7 +78,7 @@ public sealed class RealFfmpegConversionTests : IDisposable
         var wavOutput = await ConvertAsync(audioInfo, "source.wav", wav, ffmpegPath, probe, process);
         var wavInfo = await probe.ProbeAsync(wavOutput);
         var quieter = ConversionProfileFactory.Create(PresetCommand.Create("wav",
-            "ffmpeg -i {input} -vn -c:a pcm_s16le -af volume=0.5 {output}"));
+            "ffmpeg -i {input} -vn -c:a pcm_s16le {output}") with { VolumePercent = 50 });
         var quietPath = await ConvertAsync(wavInfo, "quiet.wav", quieter, ffmpegPath, probe, process);
         async Task<double> MeanDecibelsAsync(string path)
         {

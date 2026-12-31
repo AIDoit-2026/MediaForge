@@ -36,7 +36,8 @@ public sealed class UserPresetStore(IApplicationPaths paths, AtomicJsonFileStore
             presets.RemoveAll(p => p.Id == id);
             presets.Add(new PresetDocument(PresetDocument.CurrentSchemaVersion, id, lines[0][2..], parameters));
         }
-        return presets.OrderBy(preset => preset.Name, StringComparer.OrdinalIgnoreCase).ToArray();
+        return presets.Select(p => p with { Parameters = PresetCommand.WithoutVolume(p.Parameters) })
+            .OrderBy(preset => preset.Name, StringComparer.OrdinalIgnoreCase).ToArray();
     }
 
     public PresetDocument Create(string name, ConversionParameterSnapshot parameters)

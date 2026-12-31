@@ -26,11 +26,21 @@ public static class PresetCommand
         return $"ffmpeg -i {{input}} {result} {{output}}";
     }
 
+    // Old preset files can contain a volume filter. Drop it in memory without rewriting the user's file.
+    public static ConversionParameterSnapshot WithoutVolume(ConversionParameterSnapshot snapshot)
+    {
+        if (snapshot.VolumePercent != 100) snapshot = snapshot with { VolumePercent = 100 };
+        if (!snapshot.Values.TryGetValue("command", out var command) || !command.Contains("-af")) return snapshot;
+        var cleaned = Regex.Replace(command, @"(?<!\S)-af\s+volume=\S+\s+", "");
+        return snapshot with { Values = new Dictionary<string, string>(snapshot.Values) { ["command"] = cleaned } };
+    }
+
     public static ConversionParameterSnapshot Create(string container, string command)
     {
         if (!Formats.Contains(container)) throw new FormatException("不支持的输出格式");
         var snapshot = new ConversionParameterSnapshot(container, new Dictionary<string, string> { ["command"] = command.Trim() });
-        ConversionProfileFactory.Create(snapshot);
+        if (ConversionProfileFactory.Create(snapshot).CommandOptions?.Contains("-af") == true)
+            throw new FormatException("请在转换页调节音量，并移除命令中的 -af 参数");
         return snapshot;
     }
 

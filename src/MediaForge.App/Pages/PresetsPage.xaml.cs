@@ -76,24 +76,12 @@ public sealed partial class PresetsPage : Page
             AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MinHeight = 88,
             FontFamily = new Microsoft.UI.Xaml.Media.FontFamily("Consolas")
         };
-        var volume = new Slider { Minimum = 0, Maximum = 300, StepFrequency = 1, Value = 100 };
-        var resetVolume = new Button { Content = "恢复 100%", VerticalAlignment = VerticalAlignment.Bottom };
-        var volumeRow = new Grid { ColumnSpacing = 12 };
-        volumeRow.ColumnDefinitions.Add(new ColumnDefinition());
-        volumeRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        Grid.SetColumn(resetVolume, 1);
-        volumeRow.Children.Add(volume);
-        volumeRow.Children.Add(resetVolume);
-        var volumeHint = new TextBlock { TextWrapping = TextWrapping.Wrap, FontSize = 12 };
-        var volumePanel = new StackPanel { Spacing = 3, Children = { volumeRow, volumeHint } };
-        PresetSelections? current = null;
-        string? sliderCommand = null;
         var summary = new TextBlock { TextWrapping = TextWrapping.Wrap };
         var error = new TextBlock { TextWrapping = TextWrapping.Wrap };
         var hint = new TextBlock { Text = "* 为必选项，每组单选。视频和音频至少保留一项。", TextWrapping = TextWrapping.Wrap };
         var form = new StackPanel { Spacing = 12, MinWidth = 400, Children =
         {
-            hint, name, groups, volumePanel, summary, editor,
+            hint, name, groups, summary, editor,
             new TextBlock { Text = "{input} 代表源文件，{output} 代表输出文件。路径由任务自动填入。", TextWrapping = TextWrapping.Wrap }
         } };
         var scroll = new ScrollViewer { Content = form, MaxHeight = 510, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
@@ -140,40 +128,13 @@ public sealed partial class PresetsPage : Page
             "libaom-av1" => "AV1 (AOM)", _ => codec.ToUpperInvariant()
         };
 
-        void RefreshVolume(int percent)
-        {
-            volume.Header = $"音量 · {percent}%";
-            resetVolume.IsEnabled = percent != 100;
-            volumeHint.Text = percent switch
-            {
-                0 => "静音，保留音轨。",
-                > 100 => "放大音量可能导致削波失真，建议先试听。",
-                _ => "100% 保持原音量，0% 静音。"
-            };
-        }
-        resetVolume.Click += (_, _) => volume.Value = 100;
-        volume.ValueChanged += (_, args) =>
-        {
-            if (current is null || current.Audio is "none" or "copy") return;
-            var percent = (int)Math.Round(args.NewValue);
-            if (percent == current.VolumePercent) return;
-            current.VolumePercent = percent;
-            RefreshVolume(percent);
-            sliderCommand = current.Command;
-            summary.Text = PresetCommand.Describe(sliderCommand);
-            editor.Text = sliderCommand;
-        };
-
         void Preview()
         {
             error.Text = summary.Text = "";
             try
             {
                 var state = new PresetSelections(editor.Text);
-                current = state;
-                volumePanel.Visibility = state.Audio is "none" or "copy" ? Visibility.Collapsed : Visibility.Visible;
-                volume.Value = state.VolumePercent;
-                RefreshVolume(state.VolumePercent);
+                if (state.Value("-af") != "") throw new FormatException("请在转换页调节音量，并移除命令中的 -af 参数");
                 groups.IsHitTestVisible = true;
                 groups.Children.Clear();
                 void Update()
@@ -212,19 +173,11 @@ public sealed partial class PresetsPage : Page
             }
             catch (FormatException ex)
             {
-                current = null;
-                volumePanel.Visibility = Visibility.Collapsed;
                 groups.IsHitTestVisible = false;
                 error.Text = ex.Message;
             }
         }
-        editor.TextChanged += (_, _) =>
-        {
-            // Keep the slider and its current drag intact when it updates the command.
-            var fromSlider = editor.Text == sliderCommand;
-            sliderCommand = null;
-            if (!fromSlider) Preview();
-        };
+        editor.TextChanged += (_, _) => Preview();
         Preview();
         var dialog = new ContentDialog
         {

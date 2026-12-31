@@ -90,18 +90,18 @@ public sealed class ConversionQueueRuntime : IDisposable
         _scheduler.SetMaximumConcurrency(settings.Settings.MaxConcurrentJobs);
     }
 
-    public IReadOnlyList<ConversionJobSnapshot> AddDefaultJobs(IEnumerable<MediaSourceInfo> sources, ApplicationSettings settings)
+    public IReadOnlyList<ConversionJobSnapshot> AddDefaultJobs(IEnumerable<(MediaSourceInfo Source, ConversionParameterSnapshot Parameters)> sources, ApplicationSettings settings)
     {
         ArgumentNullException.ThrowIfNull(sources);
         var added = new List<ConversionJobSnapshot>();
-        foreach (var source in sources)
+        foreach (var (source, parameters) in sources)
         {
             var outputPath = CreateDefaultOutputPath(
                 source.Path,
                 settings,
-                CreateJobParameters().OutputContainer);
+                parameters.OutputContainer);
             Directory.CreateDirectory(Path.GetDirectoryName(outputPath)!);
-            var job = Queue.Add(source.Path, outputPath, CreateJobParameters(), source.Duration);
+            var job = Queue.Add(source.Path, outputPath, parameters, source.Duration);
             Queue.Queue(job.Id);
             added.Add(job);
         }

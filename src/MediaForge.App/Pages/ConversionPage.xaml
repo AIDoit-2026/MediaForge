@@ -42,41 +42,64 @@
             </Border>
         </Grid>
 
-        <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="8" Padding="0,4,0,4">
+        <Grid Grid.Row="1" ColumnSpacing="8" RowSpacing="6" Padding="0,4">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
             <TextBlock
                 x:Name="PresetLabel"
                 VerticalAlignment="Center"
                 Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
             <ComboBox
                 x:Name="PresetComboBox"
-                MinWidth="180"
+                Grid.Column="1" HorizontalAlignment="Stretch" MinWidth="0"
                 SelectionChanged="OnPresetSelectionChanged" />
             <TextBlock
-                x:Name="OutputDirectoryLabel"
+                x:Name="OutputDirectoryLabel" Grid.Column="2"
                 Margin="12,0,0,0"
                 VerticalAlignment="Center"
                 Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
             <ComboBox
                 x:Name="OutputDirectoryModeComboBox"
-                MinWidth="210"
+                Grid.Column="3" HorizontalAlignment="Stretch" MinWidth="0"
                 SelectionChanged="OnOutputDirectoryModeChanged">
                 <ComboBoxItem x:Name="SourceSiblingOutputDirectoryOption" />
                 <ComboBoxItem x:Name="SettingsDefaultDirectoryOption" />
                 <ComboBoxItem x:Name="MainPageOutputDirectoryOption" />
             </ComboBox>
+            <DropDownButton x:Name="VolumeButton" Grid.Column="4" VerticalAlignment="Center">
+                <DropDownButton.Flyout>
+                    <Flyout>
+                        <StackPanel Width="285" Spacing="8">
+                            <TextBlock x:Name="VolumeScope" TextWrapping="Wrap" />
+                            <Slider x:Name="VolumeSlider" Minimum="0" Maximum="300" Value="100"
+                                    StepFrequency="1" ValueChanged="OnVolumeChanged" />
+                            <TextBlock x:Name="VolumeHint" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                            <Button x:Name="ResetVolumeButton" Click="OnResetVolume" />
+                        </StackPanel>
+                    </Flyout>
+                </DropDownButton.Flyout>
+            </DropDownButton>
             <TextBox
-                x:Name="MainPageOutputDirectoryTextBox"
-                Width="240"
+                x:Name="MainPageOutputDirectoryTextBox" Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="3"
                 VerticalAlignment="Center"
                 Visibility="Collapsed"
                 LostFocus="OnMainPageOutputDirectoryLostFocus" />
             <Button
-                x:Name="BrowseMainPageOutputDirectoryButton"
+                x:Name="BrowseMainPageOutputDirectoryButton" Grid.Row="1" Grid.Column="4"
                 VerticalAlignment="Center"
                 Visibility="Collapsed"
                 Click="OnBrowseMainPageOutputDirectoryClick"
                 Content="..." />
-        </StackPanel>
+        </Grid>
 
         <StackPanel Grid.Row="2" Spacing="6">
             <InfoBar
@@ -96,12 +119,15 @@
             </Grid.RowDefinitions>
             <ListView
                 x:Name="MediaListView"
-                SelectionMode="Extended"
+                SelectionMode="Extended" SelectionChanged="OnMediaSelectionChanged"
                 IsItemClickEnabled="False">
                 <ListView.ItemTemplate>
                     <DataTemplate>
                         <StackPanel Padding="8" Spacing="2">
-                            <TextBlock Text="{Binding FileName}" Style="{StaticResource SubtitleTextBlockStyle}" />
+                            <StackPanel Orientation="Horizontal" Spacing="12">
+                                <TextBlock Text="{Binding FileName}" Style="{StaticResource SubtitleTextBlockStyle}" />
+                                <TextBlock Text="{Binding Volume.Label}" VerticalAlignment="Center" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
+                            </StackPanel>
                             <TextBlock Text="{Binding Summary}" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                             <TextBlock Text="{Binding QueueStatus}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                             <ProgressBar Value="{Binding ProgressPercentage}" Maximum="100" Visibility="{Binding ProgressVisibility}" />

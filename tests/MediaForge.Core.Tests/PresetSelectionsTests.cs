@@ -4,27 +4,14 @@ namespace MediaForge.Core.Tests;
 
 public sealed class PresetSelectionsTests
 {
-    [Theory]
-    [InlineData(0, "volume=0")]
-    [InlineData(50, "volume=0.5")]
-    [InlineData(125, "volume=1.25")]
-    [InlineData(300, "volume=3")]
-    public void Volume_round_trips_and_resets_when_audio_is_excluded_or_copied(int percent, string filter)
+    [Fact]
+    public void Legacy_preset_volume_is_ignored_and_cannot_be_saved_again()
     {
-        var state = new PresetSelections("ffmpeg -i {input} -vn -c:a libvorbis {output}") { VolumePercent = percent };
-        Assert.Contains("-af " + filter, state.Command);
-        Assert.Equal(percent, new PresetSelections(state.Command).VolumePercent);
-        Assert.Contains($"音量 {percent}%", PresetCommand.Describe(state.Command));
-        state.VolumePercent = 100;
-        Assert.DoesNotContain("-af", state.Command);
-        state.VolumePercent = percent;
-        state.SelectAudio("copy");
-        Assert.DoesNotContain("-af", state.Command);
-        state.SelectVideo("libx264");
-        state.SelectAudio("aac");
-        state.VolumePercent = percent;
-        state.SelectAudio("none");
-        Assert.DoesNotContain("-af", state.Command);
+        const string command = "ffmpeg -i {input} -vn -c:a libvorbis -af volume=0.7 {output}";
+        var legacy = new MediaForge.Core.Configuration.ConversionParameterSnapshot("ogg",
+            new Dictionary<string, string> { ["command"] = command });
+        Assert.DoesNotContain("-af", PresetCommand.Format(PresetCommand.WithoutVolume(legacy)));
+        Assert.Throws<FormatException>(() => PresetCommand.Create("ogg", command));
     }
 
     [Theory]

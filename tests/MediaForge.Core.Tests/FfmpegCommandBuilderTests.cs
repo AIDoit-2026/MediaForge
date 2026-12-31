@@ -5,6 +5,29 @@ namespace MediaForge.Core.Tests;
 
 public sealed class FfmpegCommandBuilderTests
 {
+    [Theory]
+    [InlineData("-an", 150, null)]
+    [InlineData("-c:a copy", 0, null)]
+    [InlineData("-c:a aac", 100, null)]
+    [InlineData("-c:a aac", 0, "volume=0")]
+    [InlineData("-c:a aac", 50, "volume=0.5")]
+    [InlineData("-c:a aac", 125, "volume=1.25")]
+    [InlineData("-c:a aac", 300, "volume=3")]
+    public void Volume_is_per_job_and_requires_audio_encoding(string audio, int percent, string? expected)
+    {
+        var preset = PresetCommand.Create("mp4", $"ffmpeg -i {{input}} -c:v copy {audio} {{output}}");
+        var profile = ConversionProfileFactory.Create(preset with { VolumePercent = percent });
+        var args = new FfmpegCommandBuilder().Build(Job(profile)).FinalInvocation.Arguments.ToList();
+        if (expected == null) Assert.DoesNotContain("-af", args);
+        else
+        {
+            Assert.Single(args, a => a == "-af");
+            Assert.Equal(expected, args[args.IndexOf("-af") + 1]);
+        }
+        Assert.Equal(100, preset.VolumePercent);
+        Assert.DoesNotContain("-af", PresetCommand.Format(preset));
+    }
+
     [Fact]
     public void Command_preset_substitutes_paths_as_individual_arguments()
     {

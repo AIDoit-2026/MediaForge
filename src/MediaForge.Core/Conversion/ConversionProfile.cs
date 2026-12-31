@@ -11,6 +11,8 @@ public sealed record ConversionProfile(
     TimeRange? TimeRange,
     string? ExternalSrtPath)
 {
+    public int VolumePercent { get; init; } = 100;
+
     public IReadOnlyList<string>? CommandOptions { get; init; }
 
     public static ConversionProfile CreateDefault() => new(

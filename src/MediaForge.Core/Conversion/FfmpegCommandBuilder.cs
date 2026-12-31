@@ -35,13 +35,19 @@ public sealed class FfmpegCommandBuilder : ICommandBuilder
         if (job.Profile.CommandOptions is { } options)
         {
             arguments.AddRange(options);
-            arguments.Add(job.TemporaryOutputPath);
-            return CreateInvocation(arguments);
         }
-        AddStreamMapping(arguments, job.Source, job.Profile);
-        AddSelectedMetadata(arguments, job.Source.Metadata);
-        AddVideoArguments(arguments, job.Profile.Video, job.Profile.Filters, job.Profile.ExternalSrtPath, pass, job.TwoPassLogFilePrefix);
-        AddAudioArguments(arguments, job.Profile.Audio);
+        else
+        {
+            AddStreamMapping(arguments, job.Source, job.Profile);
+            AddSelectedMetadata(arguments, job.Source.Metadata);
+            AddVideoArguments(arguments, job.Profile.Video, job.Profile.Filters, job.Profile.ExternalSrtPath, pass, job.TwoPassLogFilePrefix);
+            AddAudioArguments(arguments, job.Profile.Audio);
+        }
+        if (job.Profile.Audio.Mode == StreamProcessingMode.Encode && job.Profile.VolumePercent != 100)
+        {
+            arguments.Add("-af");
+            arguments.Add(FormattableString.Invariant($"volume={job.Profile.VolumePercent / 100m:0.##}"));
+        }
         arguments.Add(job.TemporaryOutputPath);
         return CreateInvocation(arguments);
     }

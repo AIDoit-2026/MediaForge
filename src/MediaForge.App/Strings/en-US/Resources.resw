@@ -65,4 +65,10 @@
   <data name="About.Tools" xml:space="preserve"><value>External tools</value></data>
   <data name="About.ToolsDescription" xml:space="preserve"><value>MediaForge calls FFmpeg and FFprobe as external command-line tools. Neither is bundled. Set their directory in Settings or place them next to MediaForge.exe. FFmpeg has its own license.</value></data>
   <data name="About.FFmpeg" xml:space="preserve"><value>FFmpeg website</value></data>
+  <data name="Conversion.Volume" xml:space="preserve"><value>Volume</value></data>
+  <data name="Conversion.VolumeReset" xml:space="preserve"><value>Reset to 100%</value></data>
+  <data name="Conversion.VolumeMixed" xml:space="preserve"><value>Mixed</value></data>
+  <data name="Conversion.VolumeSelected" xml:space="preserve"><value>Apply to {0} selected files</value></data>
+  <data name="Conversion.VolumeAll" xml:space="preserve"><value>Apply to all pending and newly added files</value></data>
+  <data name="Conversion.VolumeHint" xml:space="preserve"><value>0% mutes the track. 100% keeps the original volume. Boosting may cause clipping.</value></data>
 </root>

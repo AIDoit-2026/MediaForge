@@ -65,4 +65,10 @@
   <data name="About.Tools" xml:space="preserve"><value>外部工具</value></data>
   <data name="About.ToolsDescription" xml:space="preserve"><value>MediaForge 通过命令行调用外置的 FFmpeg 和 FFprobe。本程序不包含这两个工具。请在设置中指定工具目录，或将它们放在程序旁边。FFmpeg 适用其自身的许可协议。</value></data>
   <data name="About.FFmpeg" xml:space="preserve"><value>FFmpeg 官网</value></data>
+  <data name="Conversion.Volume" xml:space="preserve"><value>音量</value></data>
+  <data name="Conversion.VolumeReset" xml:space="preserve"><value>恢复 100%</value></data>
+  <data name="Conversion.VolumeMixed" xml:space="preserve"><value>不同</value></data>
+  <data name="Conversion.VolumeSelected" xml:space="preserve"><value>应用到选中的 {0} 个文件</value></data>
+  <data name="Conversion.VolumeAll" xml:space="preserve"><value>应用到全部待转换文件和后续添加的文件</value></data>
+  <data name="Conversion.VolumeHint" xml:space="preserve"><value>0% 静音，100% 保持原音量。放大音量可能失真。</value></data>
 </root>

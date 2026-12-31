@@ -1,6 +1,8 @@
 using System.Collections.ObjectModel;
 using System.Text.Json;
 using MediaForge.Core.Configuration;
+using MediaForge.Core.Conversion;
+using MediaForge.Core.Jobs;
 using MediaForge.Core.Ffmpeg;
 using MediaForge.Core.Importing;
 using MediaForge.Infrastructure.Ffmpeg;
@@ -17,6 +19,9 @@ public sealed partial class ConversionPage : Page
 {
     private readonly ObservableCollection<ImportedMediaRow> _media = [];
     private bool _presetLoaded;
+    private bool _syncingVolume;
+    private bool _canAdjustVolume;
+    private int _defaultVolume = 100;
     private bool _isCommandBarCollapsed;
     private ApplicationSettings _settings = ApplicationSettings.CreateDefault();
     private bool _outputDirectorySettingsLoaded;
@@ -39,6 +44,7 @@ public sealed partial class ConversionPage : Page
     private void ApplyStrings()
     {
         var strings = App.Services.Localization;
+        ResetVolumeButton.Content = strings.GetString("Conversion.VolumeReset");
         TitleTextBlock.Text = strings.GetString("Conversion.Title");
         AddFilesButton.Label = strings.GetString("Conversion.AddFiles");
         AddFilesButton.SetValue(Microsoft.UI.Xaml.Automation.AutomationProperties.NameProperty, AddFilesButton.Label);
@@ -101,6 +107,7 @@ public sealed partial class ConversionPage : Page
         PresetComboBox.SelectedIndex = selectedIndex >= 0 ? selectedIndex : 0;
         runtime.SetSelectedPreset(items[Math.Max(0, selectedIndex)].Preset);
         _presetLoaded = true;
+        UpdateVolumeAvailability();
     }
 
     private static string PresetDisplay(PresetDocument preset) =>
@@ -111,6 +118,66 @@ public sealed partial class ConversionPage : Page
         if (!_presetLoaded) return;
         if (PresetComboBox.SelectedItem is PresetComboBoxItem selected)
             App.Services.ConversionQueueRuntime.SetSelectedPreset(selected.Preset);
+        UpdateVolumeAvailability();
+    }
+
+    private void UpdateVolumeAvailability()
+    {
+        try
+        {
+            var parameters = App.Services.ConversionQueueRuntime.CreateJobParameters();
+            _canAdjustVolume = ConversionProfileFactory.Create(parameters).Audio.Mode == StreamProcessingMode.Encode;
+        }
+        catch (FormatException) { _canAdjustVolume = false; }
+        VolumeButton.Visibility = _canAdjustVolume ? Visibility.Visible : Visibility.Collapsed;
+        foreach (var row in _media.Where(IsEditable)) row.Volume.Enabled = _canAdjustVolume;
+        RefreshVolume();
+    }
+
+    private static bool IsEditable(ImportedMediaRow row) => row.JobId is null && row.Source is not null;
+
+    private ImportedMediaRow[] VolumeTargets() =>
+        (MediaListView.SelectedItems.Count == 0 ? _media.AsEnumerable() : MediaListView.SelectedItems.Cast<ImportedMediaRow>())
+            .Where(IsEditable).ToArray();
+
+    private void OnMediaSelectionChanged(object sender, SelectionChangedEventArgs args)
+    {
+        if (_presetLoaded) RefreshVolume();
+    }
+
+    private void RefreshVolume()
+    {
+        if (!_canAdjustVolume) return;
+        var strings = App.Services.Localization;
+        var targets = VolumeTargets();
+        var selected = MediaListView.SelectedItems.Count > 0;
+        VolumeButton.IsEnabled = !selected || targets.Length > 0;
+        var value = targets.FirstOrDefault()?.Volume.Percent ?? _defaultVolume;
+        var mixed = targets.Any(row => row.Volume.Percent != value);
+        _syncingVolume = true;
+        VolumeSlider.Value = value;
+        _syncingVolume = false;
+        var label = strings.GetString("Conversion.Volume") + " " +
+            (mixed ? strings.GetString("Conversion.VolumeMixed") : $"{value}%");
+        VolumeButton.Content = label;
+        VolumeSlider.Header = label;
+        VolumeScope.Text = selected ? string.Format(strings.GetString("Conversion.VolumeSelected"), targets.Length)
+            : strings.GetString("Conversion.VolumeAll");
+        VolumeHint.Text = strings.GetString("Conversion.VolumeHint");
+    }
+
+    private void OnVolumeChanged(object sender, Microsoft.UI.Xaml.Controls.Primitives.RangeBaseValueChangedEventArgs args)
+    {
+        if (!_syncingVolume && _canAdjustVolume) ApplyVolume((int)Math.Round(args.NewValue));
+    }
+
+    private void OnResetVolume(object sender, RoutedEventArgs args) => ApplyVolume(100);
+
+    private void ApplyVolume(int percent)
+    {
+        if (MediaListView.SelectedItems.Count == 0) _defaultVolume = percent;
+        foreach (var row in VolumeTargets()) row.Volume.Percent = percent;
+        RefreshVolume();
     }
 
     private async void OnOutputDirectoryModeChanged(object sender, SelectionChangedEventArgs args)
@@ -203,7 +270,13 @@ public sealed partial class ConversionPage : Page
             }
 
             var capabilities = await App.Services.FfmpegCapabilityService.GetAsync(resolution.Toolset!, forceRefresh: false);
-            var requirements = PresetFeatureRequirements(App.Services.ConversionQueueRuntime.CreateJobParameters());
+            var parameters = App.Services.ConversionQueueRuntime.CreateJobParameters();
+            var sources = _media.Where(IsEditable)
+                .Select(row => (Source: row.Source!, Parameters: parameters with
+                {
+                    VolumePercent = _canAdjustVolume ? row.Volume.Percent : 100
+                })).ToArray();
+            var requirements = PresetFeatureRequirements(parameters, sources.Any(s => s.Parameters.VolumePercent != 100));
             var guard = new FfmpegFeatureGuard();
             var unsupported = requirements
                 .Select(requirement => guard.Check(capabilities, requirement))
@@ -216,9 +289,6 @@ public sealed partial class ConversionPage : Page
                 return;
             }
 
-            var sources = _media.Where(row => row.Source is not null && row.JobId is null)
-                .Select(row => row.Source!)
-                .ToArray();
             if (sources.Length == 0)
             {
                 ShowStatus(App.Services.Localization.GetString("Conversion.NoFilesToQueue"), InfoBarSeverity.Warning);
@@ -233,6 +303,7 @@ public sealed partial class ConversionPage : Page
                 {
                     _media[index] = _media[index] with
                     {
+                        Volume = new FileVolume { Percent = job.Parameters.VolumePercent },
                         JobId = job.Id,
                         JobStatus = MediaForge.Core.Jobs.ConversionJobStatus.Queued,
                         QueueStatus = QueueStatusText(MediaForge.Core.Jobs.ConversionJobStatus.Queued)
@@ -249,7 +320,7 @@ public sealed partial class ConversionPage : Page
         }
     }
 
-    private static IReadOnlyList<FfmpegFeatureRequirement> PresetFeatureRequirements(ConversionParameterSnapshot parameters)
+    private static IReadOnlyList<FfmpegFeatureRequirement> PresetFeatureRequirements(ConversionParameterSnapshot parameters, bool adjustVolume)
     {
         var requirements = new List<FfmpegFeatureRequirement>
         {
@@ -260,7 +331,7 @@ public sealed partial class ConversionPage : Page
             requirements.Add(new FfmpegFeatureRequirement($"Video encoder {video}", FfmpegFeatureKind.Encoder, video));
         if (profile.Audio.Encoder is { } audio)
             requirements.Add(new FfmpegFeatureRequirement($"Audio encoder {audio}", FfmpegFeatureKind.Encoder, audio));
-        if (profile.CommandOptions?.Contains("-af") == true)
+        if (adjustVolume && profile.Audio.Mode == StreamProcessingMode.Encode)
             requirements.Add(new FfmpegFeatureRequirement("Audio volume", FfmpegFeatureKind.Filter, "volume"));
         return requirements;
     }
@@ -291,6 +362,7 @@ public sealed partial class ConversionPage : Page
                 {
                     continue;
                 }
+                if (row.JobStatus == job.Status) continue;
                 _media[index] = row with { JobStatus = job.Status, QueueStatus = QueueStatusText(job.Status) };
             }
             UpdateOverallProgress();
@@ -451,7 +523,11 @@ public sealed partial class ConversionPage : Page
     private void Add(string path, MediaForge.Core.Media.MediaSourceInfo? media, string? error)
     {
         if (_media.Any(item => string.Equals(item.Path, path, StringComparison.OrdinalIgnoreCase))) return;
-        _media.Add(ImportedMediaRow.Create(path, media, error));
+        var row = ImportedMediaRow.Create(path, media, error);
+        row.Volume.Enabled = _canAdjustVolume;
+        row.Volume.Percent = _defaultVolume;
+        _media.Add(row);
+        RefreshVolume();
     }
 
     private void AddError(string path, string error) => Add(path, null, error);
@@ -476,6 +552,8 @@ public sealed record ImportedMediaRow(
     Visibility ProgressVisibility,
     string? ProgressText)
 {
+    public FileVolume Volume { get; init; } = new();
+
     public static ImportedMediaRow Create(string path, MediaForge.Core.Media.MediaSourceInfo? media, string? error)
     {
         var summary = error ?? (media is null ? App.Services.Localization.GetString("Conversion.UnsupportedFile") : Format(media));
@@ -485,7 +563,7 @@ public sealed record ImportedMediaRow(
     public static ImportedMediaRow FromJob(MediaForge.Core.Jobs.ConversionJobSnapshot job) =>
         new(job.InputPath, System.IO.Path.GetFileName(job.InputPath),
             string.Format(App.Services.Localization.GetString("Conversion.Output"), job.OutputPath),
-            null, job.Id, job.Status, ConversionPage.QueueStatusText(job.Status), 0, Visibility.Collapsed, null);
+            null, job.Id, job.Status, ConversionPage.QueueStatusText(job.Status), 0, Visibility.Collapsed, null) { Volume = new FileVolume { Percent = job.Parameters.VolumePercent } };
 
     private static string Format(MediaForge.Core.Media.MediaSourceInfo media)
     {
@@ -495,6 +573,17 @@ public sealed record ImportedMediaRow(
         var resolution = video?.Width is not null && video.Height is not null ? $"{video.Width}×{video.Height}" : null;
         return string.Join(" · ", new[] { duration, resolution, video?.Codec, video?.FrameRate, audio?.Codec, media.BitRate is null ? null : $"{media.BitRate / 1000} kb/s" }.Where(value => !string.IsNullOrWhiteSpace(value)));
     }
+}
+
+public sealed class FileVolume : System.ComponentModel.INotifyPropertyChanged
+{
+    private int _percent = 100;
+    private bool _enabled = true;
+    public int Percent { get => _percent; set { _percent = value; Notify(); } }
+    public bool Enabled { get => _enabled; set { _enabled = value; Notify(); } }
+    public string Label => Enabled && Percent != 100 ? $"{App.Services.Localization.GetString("Conversion.Volume")} {Percent}%" : "";
+    public event System.ComponentModel.PropertyChangedEventHandler? PropertyChanged;
+    private void Notify() => PropertyChanged?.Invoke(this, new(nameof(Label)));
 }
 
 public sealed record PresetComboBoxItem(PresetDocument? Preset, string DisplayName)

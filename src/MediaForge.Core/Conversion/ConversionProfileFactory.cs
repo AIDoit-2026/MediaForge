@@ -10,6 +10,15 @@ public static class ConversionProfileFactory
     {
         ArgumentNullException.ThrowIfNull(snapshot);
 
+        var profile = CreateBase(snapshot);
+        if (profile.Audio.Mode != StreamProcessingMode.Encode) return profile;
+        ArgumentOutOfRangeException.ThrowIfNegative(snapshot.VolumePercent);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(snapshot.VolumePercent, 300);
+        return profile with { VolumePercent = snapshot.VolumePercent };
+    }
+
+    private static ConversionProfile CreateBase(ConversionParameterSnapshot snapshot)
+    {
         var container = snapshot.OutputContainer;
         var isAudioOnly = IsAudioOnlyContainer(container);
         var values = snapshot.Values;

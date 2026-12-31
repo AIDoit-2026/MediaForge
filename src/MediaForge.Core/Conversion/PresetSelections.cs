@@ -20,18 +20,6 @@ public sealed class PresetSelections
         else options[key] = value;
     }
 
-    public int VolumePercent
-    {
-        get => options.TryGetValue("-af", out var filter) ? PresetCommand.VolumePercent(filter) : 100;
-        set
-        {
-            ArgumentOutOfRangeException.ThrowIfNegative(value);
-            ArgumentOutOfRangeException.ThrowIfGreaterThan(value, 300);
-            if (Audio is "none" or "copy") throw new InvalidOperationException("请先选择音频编码器");
-            Set("-af", value == 100 ? "" : FormattableString.Invariant($"volume={value / 100m:0.##}"));
-        }
-    }
-
     public void SelectVideo(string value)
     {
         if (value is "none" or "copy")
